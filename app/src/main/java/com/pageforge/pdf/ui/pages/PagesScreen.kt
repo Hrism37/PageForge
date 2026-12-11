@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.automirrored.filled.RotateRight
@@ -55,8 +56,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pageforge.pdf.R
+import com.pageforge.pdf.core.ExportEngine
 import com.pageforge.pdf.core.PdfEngine
 import com.pageforge.pdf.ui.reader.ReaderViewModel
+import com.pageforge.pdf.ui.export.shareFile
 import com.pageforge.pdf.ui.reader.ThumbCard
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +79,7 @@ fun PagesScreen(
     var showMove by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var extracting by remember { mutableStateOf(false) }
     val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
 
@@ -103,6 +107,26 @@ fun PagesScreen(
         }
     }
 
+    fun extractSelected() {
+        val picks = selected.sorted().toList()
+        if (picks.isEmpty()) return
+        extracting = true
+        scope.launch {
+            val file = vm.withDoc { doc ->
+                val outDir = File(appContext.cacheDir, "extract").apply { mkdirs() }
+                ExportEngine.splitPages(doc, outDir, listOf(picks.first()..picks.last()), "extract")
+            }?.firstOrNull()
+            if (file != null) {
+                shareFile(appContext, file, R.string.pages_extract)
+                message = appContext.getString(R.string.export_extract_done, 1)
+            } else {
+                message = appContext.getString(R.string.error_save)
+            }
+            extracting = false
+            selected.clear()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -124,6 +148,12 @@ fun PagesScreen(
                         }
                         IconButton(onClick = { selected.clear() }) {
                             Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.action_cancel))
+                        }
+                        IconButton(
+                            onClick = { extractSelected() },
+                            enabled = selected.isNotEmpty() && !extracting
+                        ) {
+                            Icon(Icons.Filled.FileDownload, contentDescription = stringResource(R.string.pages_extract))
                         }
                     }
                 },
