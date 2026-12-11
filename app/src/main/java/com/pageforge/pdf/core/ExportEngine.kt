@@ -157,6 +157,52 @@ object ExportEngine {
         }
     }
 
+    /**
+     * Splits a document into one PDF per page range. A range list of 0..0 keeps the whole
+     * document in a single file; each entry becomes `<prefix>_<from>-<to>.pdf` in [outDir].
+     */
+    fun splitPages(doc: PDDocument, outDir: File, ranges: List<IntRange>, prefix: String = "part"): List<File> {
+        outDir.mkdirs()
+        val last = doc.numberOfPages - 1
+        val out = ArrayList<File>(ranges.size)
+        ranges.forEachIndexed { order, range ->
+            val from = range.first.coerceIn(0, last)
+            val to = range.last.coerceIn(from, last)
+            PDDocument().use { target ->
+                for (index in from..to) target.importPage(doc.getPage(index))
+                val name = "${prefix}_${order + 1}_${from + 1}-${to + 1}.pdf"
+                val file = File(outDir, name)
+                target.save(file)
+                out.add(file)
+            }
+        }
+        return out
+    }
+
+    /** Even-page split: every `size` pages become one file. */
+    fun splitEvery(doc: PDDocument, size: Int): List<IntRange> {
+        if (size <= 0 || doc.numberOfPages == 0) return emptyList()
+        val ranges = ArrayList<IntRange>()
+        var start = 0
+        while (start < doc.numberOfPages) {
+            ranges.add(start..(start + size - 1).coerceAtMost(doc.numberOfPages - 1))
+            start += size
+        }
+        return ranges
+    }
+
+    /** Appends every page of [others] to [doc] and returns how many pages were added. */
+    fun mergeInto(doc: PDDocument, others: List<PDDocument>): Int {
+        var added = 0
+        others.forEach { source ->
+            for (index in 0 until source.numberOfPages) {
+                doc.importPage(source.getPage(index))
+                added++
+            }
+        }
+        return added
+    }
+
     private fun formatPattern(pattern: String, page: Int, total: Int): String {
         return try {
             when {
