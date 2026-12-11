@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">页匠</string>
+
+    <!-- Library -->
+    <string name="library_title">文档</string>
+    <string name="library_empty_title">还没有文档</string>
+    <string name="library_empty_body">从设备里打开一个 PDF，或者从最近打开里挑一个。</string>
+    <string name="library_open">打开 PDF</string>
+    <string name="library_recents">最近打开</string>
+    <string name="library_remove">从列表移除</string>
+    <string name="library_clear">清空</string>
+    <string name="library_pages_meta">%1$d 页 · %2$s</string>
+
+    <!-- Reader -->
+    <string name="reader_back">返回</string>
+    <string name="reader_page_of">%1$d / %2$d</string>
+    <string name="reader_thumbnails">缩略图</string>
+    <string name="reader_outline">大纲</string>
+    <string name="reader_search">搜索</string>
+    <string name="reader_search_hint">搜索文字</string>
+    <string name="reader_search_empty">没有匹配</string>
+    <string name="reader_search_count">%1$d 处匹配</string>
+    <string name="reader_night">夜间模式</string>
+    <string name="reader_crop">自动裁边</string>
+    <string name="reader_single_page">单页</string>
+    <string name="reader_spread">双页</string>
+    <string name="reader_continuous">连续</string>
+    <string name="reader_rotate">旋转屏幕</string>
+    <string name="reader_tap_page">点一下隐藏工具栏</string>
+    <string name="reader_annotations">批注</string>
+
+    <!-- Page operations -->
+    <string name="pages_title">页面</string>
+    <string name="pages_rotate_left">向左旋转</string>
+    <string name="pages_rotate_right">向右旋转</string>
+    <string name="pages_delete">删除</string>
+    <string name="pages_duplicate">复制</string>
+    <string name="pages_insert_blank">插入空白页</string>
+    <string name="pages_import">导入页面</string>
+    <string name="pages_extract">提取</string>
+    <string name="pages_move">移动</string>
+    <string name="pages_selected">已选 %1$d 页</string>
+    <string name="pages_delete_confirm">删除这 %1$d 页？</string>
+
+    <!-- Annotations -->
+    <string name="anno_highlight">高亮</string>
+    <string name="anno_underline">下划线</string>
+    <string name="anno_strikeout">删除线</string>
+    <string name="anno_ink">手写</string>
+    <string name="anno_eraser">橡皮</string>
+    <string name="anno_text_note">便签</string>
+    <string name="anno_color">颜色</string>
+    <string name="anno_width">笔迹粗细</string>
+    <string name="anno_undo">撤销</string>
+    <string name="anno_redo">重做</string>
+    <string name="anno_list">批注列表</string>
+    <string name="anno_empty">这份文档还没有批注</string>
+    <string name="anno_delete">删除</string>
+    <string name="anno_go_to">跳到第 %1$d 页</string>
+
+    <!-- Export -->
+    <string name="export_title">导出</string>
+    <string name="export_images">导出为图片</string>
+    <string name="export_text">提取文字</string>
+    <string name="export_compress">压缩</string>
+    <string name="export_watermark">水印</string>
+    <string name="export_page_numbers">页码</string>
+    <string name="export_save">另存一份</string>
+    <string name="export_share">分享</string>
+    <string name="export_print">打印</string>
+    <string name="export_done">已保存到 %1$s</string>
+
+    <!-- Security -->
+    <string name="security_title">安全</string>
+    <string name="security_encrypt">设置密码</string>
+    <string name="security_decrypt">移除密码</string>
+    <string name="security_password">密码</string>
+    <string name="security_owner_password">所有者密码</string>
+    <string name="security_permissions">权限</string>
+    <string name="security_allow_print">允许打印</string>
+    <string name="security_allow_copy">允许复制文字</string>
+    <string name="security_allow_modify">允许修改</string>
+    <string name="security_wrong_password">密码不对</string>
+
+    <!-- Forms -->
+    <string name="form_title">表单</string>
+    <string name="form_empty">这份文档没有可填写的表单</string>
+    <string name="form_flatten">压平表单</string>
+    <string name="sign_title">签名</string>
+    <string name="sign_draw">手写签名</string>
+    <string name="sign_clear">清除</string>
+    <string name="sign_place">放到页面上</string>
+
+    <!-- Common -->
+    <string name="action_undo">撤销</string>
+    <string name="action_redo">重做</string>
+    <string name="action_save">保存</string>
+    <string name="action_save_as">另存为</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_done">完成</string>
+    <string name="action_delete">删除</string>
+    <string name="action_close">关闭</string>
+    <string name="action_more">更多</string>
+    <string name="action_apply">应用</string>
+    <string name="action_reset">重置</string>
+    <string name="action_ok">好</string>
+    <string name="unsaved_changes">有未保存的改动</string>
+    <string name="unsaved_message">要保存这次的改动吗？</string>
+    <string name="discard">不保存</string>
+    <string name="error_open">打不开这个文件</string>
+    <string name="error_save">保存失败</string>
+    <string name="error_password">这份文档有密码保护</string>
+    <string name="loading">正在打开…</string>
+    <string name="percent">%1$d%%</string>
+</resources>
