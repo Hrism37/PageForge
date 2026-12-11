@@ -59,6 +59,7 @@ import com.pageforge.pdf.core.ImageExportOptions
 import com.pageforge.pdf.core.ImageFormat
 import com.pageforge.pdf.core.PageNumberOptions
 import com.pageforge.pdf.core.WatermarkOptions
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.pageforge.pdf.ui.reader.ReaderViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,6 +84,31 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
     var quality by remember { mutableStateOf(90f) }
     var compressDpi by remember { mutableStateOf(110f) }
     var compressQuality by remember { mutableStateOf(0.6f) }
+    var showSplit by remember { mutableStateOf(false) }
+    var splitSize by remember { mutableStateOf(1f) }
+    var merging by remember { mutableStateOf(false) }
+
+    val mergeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || vm.doc == null) return@rememberLauncherForActivityResult
+        merging = true
+        scope.launch {
+            val ok = vm.editPages(vm.state.pageCount - 1) { doc ->
+                val temp = File(appContext.cacheDir, "merge.pdf")
+                try {
+                    appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        temp.outputStream().use { out -> input.copyTo(out) }
+                    } ?: return@editPages
+                    PDDocument.load(temp).use { source ->
+                        ExportEngine.mergeInto(doc, listOf(source))
+                    }
+                } finally {
+                    temp.delete()
+                }
+            }
+            merging = false
+            if (!ok) message = appContext.getString(R.string.error_open)
+        }
+    }
 
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri == null || vm.doc == null) return@rememberLauncherForActivityResult
@@ -162,7 +188,7 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                     }
                 }
                 SliderRow(
-                    label = "DPI ${dpi.toInt()}",
+                    label = stringResource(R.string.export_dpi, dpi.toInt()),
                     value = dpi,
                     range = 72f..300f,
                     steps = 2,
@@ -170,7 +196,7 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 )
                 if (format != ImageFormat.PNG) {
                     SliderRow(
-                        label = stringResource(R.string.anno_width) + " " + quality.toInt(),
+                        label = stringResource(R.string.export_quality, quality.toInt()),
                         value = quality,
                         range = 40f..100f,
                         steps = 5,
@@ -225,14 +251,14 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 HorizontalDivider()
                 SectionLabel(stringResource(R.string.export_compress))
                 SliderRow(
-                    label = "DPI ${compressDpi.toInt()}",
+                    label = stringResource(R.string.export_dpi, compressDpi.toInt()),
                     value = compressDpi,
                     range = 72f..160f,
                     steps = 3,
                     onValue = { compressDpi = it }
                 )
                 SliderRow(
-                    label = "Q ${(compressQuality * 100).toInt()}",
+                    label = stringResource(R.string.export_quality, (compressQuality * 100).toInt()),
                     value = compressQuality,
                     range = 0.3f..0.9f,
                     steps = 5,
@@ -254,6 +280,21 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                     enabled = !busy && vm.doc != null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.export_compress)) }
+
+                HorizontalDivider()
+                SectionLabel(stringResource(R.string.export_merge))
+                Button(
+                    onClick = { runCatching { mergeLauncher.launch(arrayOf("application/pdf")) } },
+                    enabled = !busy && !merging && vm.doc != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.export_merge)) }
+
+                SectionLabel(stringResource(R.string.export_split))
+                Button(
+                    onClick = { showSplit = true },
+                    enabled = !busy && vm.doc != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.export_split)) }
 
                 HorizontalDivider()
                 SectionLabel(stringResource(R.string.export_watermark))
@@ -322,6 +363,53 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
         )
     }
 
+    if (showSplit) {
+        AlertDialog(
+            onDismissRequest = { showSplit = false },
+            title = { Text(stringResource(R.string.export_split)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SliderRow(
+                        stringResource(R.string.export_split_every) + " " + splitSize.toInt(),
+                        splitSize,
+                        1f..12f,
+                        0,
+                        { splitSize = it }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSplit = false
+                    val per = splitSize.toInt().coerceAtLeast(1)
+                    runBlock(R.string.export_share) {
+                        val files = vm.withDoc { d ->
+                            val outDir = File(appContext.cacheDir, "split")
+                            outDir.mkdirs()
+                            outDir.listFiles()?.forEach { it.delete() }
+                            ExportEngine.splitPages(d, outDir, ExportEngine.splitEvery(d, per))
+                        } ?: return@runBlock null
+                        if (files.isEmpty()) return@runBlock null
+                        val zip = File(appContext.cacheDir, "split.zip")
+                        ZipOutputStream(zip.outputStream().buffered()).use { zos ->
+                            files.forEach { f ->
+                                zos.putNextEntry(ZipEntry(f.name))
+                                f.inputStream().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                            }
+                        }
+                        zip
+                    }
+                }) { Text(stringResource(R.string.action_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSplit = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
     message?.let { text ->
         AlertDialog(
             onDismissRequest = { message = null },
@@ -378,12 +466,12 @@ private fun WatermarkDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                SliderRow("Size ${size.toInt()}", size, 12f..90f, 5) { size = it }
-                SliderRow("Opacity ${(opacity * 100).toInt()}%", opacity, 0.05f..0.6f, 5) { opacity = it }
+                SliderRow(stringResource(R.string.export_size, size.toInt()), size, 12f..90f, 5) { size = it }
+                SliderRow(stringResource(R.string.export_opacity, (opacity * 100).toInt()), opacity, 0.05f..0.6f, 5) { opacity = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = tiled, onCheckedChange = { tiled = it })
                     Spacer(Modifier.width(8.dp))
-                    Text("Tiled", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.export_tiled), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
@@ -430,12 +518,12 @@ private fun NumbersDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                SliderRow("Size ${size.toInt()}", size, 6f..24f, 6) { size = it }
-                SliderRow("Margin ${margin.toInt()}", margin, 8f..60f, 5) { margin = it }
+                SliderRow(stringResource(R.string.export_size, size.toInt()), size, 6f..24f, 6) { size = it }
+                SliderRow(stringResource(R.string.export_margin, margin.toInt()), margin, 8f..60f, 5) { margin = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = skipFirst, onCheckedChange = { skipFirst = it })
                     Spacer(Modifier.width(8.dp))
-                    Text("Skip first page", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.export_skip_first), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
