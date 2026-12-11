@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PageForge</string>
+
+    <!-- Library -->
+    <string name="library_title">Documents</string>
+    <string name="library_empty_title">No documents yet</string>
+    <string name="library_empty_body">Open a PDF from your device, or pick one from recents.</string>
+    <string name="library_open">Open PDF</string>
+    <string name="library_recents">Recent</string>
+    <string name="library_remove">Remove from list</string>
+    <string name="library_clear">Clear</string>
+    <string name="library_pages_meta">%1$d pages · %2$s</string>
+
+    <!-- Reader -->
+    <string name="reader_back">Back</string>
+    <string name="reader_page_of">%1$d / %2$d</string>
+    <string name="reader_thumbnails">Thumbnails</string>
+    <string name="reader_outline">Outline</string>
+    <string name="reader_search">Search</string>
+    <string name="reader_search_hint">Search text</string>
+    <string name="reader_search_empty">No matches</string>
+    <string name="reader_search_count">%1$d matches</string>
+    <string name="reader_night">Night mode</string>
+    <string name="reader_crop">Auto crop</string>
+    <string name="reader_single_page">Single page</string>
+    <string name="reader_spread">Two pages</string>
+    <string name="reader_continuous">Continuous</string>
+    <string name="reader_rotate">Rotate screen</string>
+    <string name="reader_tap_page">Tap to toggle chrome</string>
+    <string name="reader_annotations">Annotations</string>
+
+    <!-- Page operations -->
+    <string name="pages_title">Pages</string>
+    <string name="pages_rotate_left">Rotate left</string>
+    <string name="pages_rotate_right">Rotate right</string>
+    <string name="pages_delete">Delete</string>
+    <string name="pages_duplicate">Duplicate</string>
+    <string name="pages_insert_blank">Insert blank</string>
+    <string name="pages_import">Import pages</string>
+    <string name="pages_extract">Extract</string>
+    <string name="pages_move">Move</string>
+    <string name="pages_selected">%1$d selected</string>
+    <string name="pages_delete_confirm">Delete %1$d page(s)?</string>
+
+    <!-- Annotations -->
+    <string name="anno_highlight">Highlight</string>
+    <string name="anno_underline">Underline</string>
+    <string name="anno_strikeout">Strike out</string>
+    <string name="anno_ink">Draw</string>
+    <string name="anno_eraser">Erase</string>
+    <string name="anno_text_note">Note</string>
+    <string name="anno_color">Color</string>
+    <string name="anno_width">Width</string>
+    <string name="anno_undo">Undo</string>
+    <string name="anno_redo">Redo</string>
+    <string name="anno_list">Annotations</string>
+    <string name="anno_empty">No annotations on this document</string>
+    <string name="anno_delete">Delete</string>
+    <string name="anno_go_to">Go to page %1$d</string>
+
+    <!-- Export -->
+    <string name="export_title">Export</string>
+    <string name="export_images">Export as images</string>
+    <string name="export_text">Extract text</string>
+    <string name="export_compress">Compress</string>
+    <string name="export_watermark">Watermark</string>
+    <string name="export_page_numbers">Page numbers</string>
+    <string name="export_save">Save a copy</string>
+    <string name="export_share">Share</string>
+    <string name="export_print">Print</string>
+    <string name="export_done">Saved to %1$s</string>
+
+    <!-- Security -->
+    <string name="security_title">Security</string>
+    <string name="security_encrypt">Set password</string>
+    <string name="security_decrypt">Remove password</string>
+    <string name="security_password">Password</string>
+    <string name="security_owner_password">Owner password</string>
+    <string name="security_permissions">Permissions</string>
+    <string name="security_allow_print">Allow printing</string>
+    <string name="security_allow_copy">Allow copying text</string>
+    <string name="security_allow_modify">Allow modifying</string>
+    <string name="security_wrong_password">Wrong password</string>
+
+    <!-- Forms -->
+    <string name="form_title">Form fields</string>
+    <string name="form_empty">This document has no fillable fields</string>
+    <string name="form_flatten">Flatten form</string>
+    <string name="sign_title">Signature</string>
+    <string name="sign_draw">Draw signature</string>
+    <string name="sign_clear">Clear</string>
+    <string name="sign_place">Place on page</string>
+
+    <!-- Common -->
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_save">Save</string>
+    <string name="action_save_as">Save as</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_done">Done</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_close">Close</string>
+    <string name="action_more">More</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_ok">OK</string>
+    <string name="unsaved_changes">Unsaved changes</string>
+    <string name="unsaved_message">Save changes to this document?</string>
+    <string name="discard">Discard</string>
+    <string name="error_open">Could not open this file</string>
+    <string name="error_save">Could not save</string>
+    <string name="error_password">This document is password protected</string>
+    <string name="loading">Loading…</string>
+    <string name="percent">%1$d%%</string>
+</resources>
