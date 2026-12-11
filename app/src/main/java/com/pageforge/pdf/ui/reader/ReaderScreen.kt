@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -57,6 +59,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +69,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -108,6 +112,13 @@ fun ReaderScreen(
     var showPalette by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
+    var noteTarget by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
+    val view = LocalView.current
+    val keepAwake = vm.prefs.keepScreenOn
+    DisposableEffect(keepAwake) {
+        view.keepScreenOn = keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
 
     if (state.loading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -205,7 +216,7 @@ fun ReaderScreen(
                 VerticalDivider()
             }
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                PageHost(vm, zoom, wide, Modifier.fillMaxSize())
+                PageHost(vm, zoom, wide, onNote = { page, offset -> noteTarget = page to offset }, modifier = Modifier.fillMaxSize())
 
                 if (!wide && (panel == Panel.THUMBS || panel == Panel.OUTLINE || panel == Panel.ANNOS)) {
                     Surface(
@@ -231,6 +242,16 @@ fun ReaderScreen(
             }
         }
     }
+
+    noteTarget?.let { (page, offset) ->
+        NoteDialog(
+            onDismiss = { noteTarget = null },
+            onConfirm = { text ->
+                noteTarget = null
+                vm.addNote(offset.x, offset.y, text, vm.markupColor)
+            }
+        )
+    }
 }
 
 private fun toggle(current: Panel, target: Panel): Panel =
@@ -242,19 +263,25 @@ private fun MenuItem(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PageHost(vm: ReaderViewModel, zoom: Float, wide: Boolean, modifier: Modifier = Modifier) {
+private fun PageHost(
+    vm: ReaderViewModel,
+    zoom: Float,
+    wide: Boolean,
+    onNote: (Int, Offset) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     Box(modifier = modifier.background(bg), contentAlignment = Alignment.Center) {
         when {
-            vm.viewMode == ViewMode.CONTINUOUS -> ContinuousPages(vm, zoom)
-            vm.viewMode == ViewMode.SPREAD && wide -> SpreadPages(vm, zoom)
-            else -> SinglePage(vm, zoom)
+            vm.viewMode == ViewMode.CONTINUOUS -> ContinuousPages(vm, zoom, onNote)
+            vm.viewMode == ViewMode.SPREAD && wide -> SpreadPages(vm, zoom, onNote)
+            else -> SinglePage(vm, zoom, onNote)
         }
     }
 }
 
 @Composable
-private fun SpreadPages(vm: ReaderViewModel, zoom: Float) {
+private fun SpreadPages(vm: ReaderViewModel, zoom: Float, onNote: (Int, Offset) -> Unit) {
     val count = vm.pages.size
     if (count == 0) return
     val pager = rememberPagerState(initialPage = vm.state.currentPage / 2, pageCount = { (count + 1) / 2 })
@@ -279,7 +306,7 @@ private fun SpreadPages(vm: ReaderViewModel, zoom: Float) {
                 vm = vm,
                 pageIndex = left,
                 zoom = zoom * 0.94f,
-                onTap = { offset -> handleTap(vm, left, offset) },
+                onTap = { offset -> handleTap(vm, left, offset, onNote) },
                 onDragStart = { offset -> handleDragStart(vm, left, offset) },
                 onDragSelect = { offset -> handleDragSelect(vm, left, offset) },
                 onDragEnd = { },
@@ -291,7 +318,7 @@ private fun SpreadPages(vm: ReaderViewModel, zoom: Float) {
                     vm = vm,
                     pageIndex = right,
                     zoom = zoom * 0.94f,
-                    onTap = { offset -> handleTap(vm, right, offset) },
+                    onTap = { offset -> handleTap(vm, right, offset, onNote) },
                     onDragStart = { offset -> handleDragStart(vm, right, offset) },
                     onDragSelect = { offset -> handleDragSelect(vm, right, offset) },
                     onDragEnd = { },
@@ -305,7 +332,7 @@ private fun SpreadPages(vm: ReaderViewModel, zoom: Float) {
 }
 
 @Composable
-private fun SinglePage(vm: ReaderViewModel, zoom: Float) {
+private fun SinglePage(vm: ReaderViewModel, zoom: Float, onNote: (Int, Offset) -> Unit) {
     val count = vm.pages.size
     if (count == 0) return
     val pager = rememberPagerState(initialPage = vm.state.currentPage, pageCount = { count })
@@ -326,7 +353,7 @@ private fun SinglePage(vm: ReaderViewModel, zoom: Float) {
                 vm = vm,
                 pageIndex = page,
                 zoom = zoom,
-                onTap = { offset -> handleTap(vm, page, offset) },
+                onTap = { offset -> handleTap(vm, page, offset, onNote) },
                 onDragStart = { offset -> handleDragStart(vm, page, offset) },
                 onDragSelect = { offset -> handleDragSelect(vm, page, offset) },
                 onDragEnd = { }
@@ -336,7 +363,7 @@ private fun SinglePage(vm: ReaderViewModel, zoom: Float) {
 }
 
 @Composable
-private fun ContinuousPages(vm: ReaderViewModel, zoom: Float) {
+private fun ContinuousPages(vm: ReaderViewModel, zoom: Float, onNote: (Int, Offset) -> Unit) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = vm.state.currentPage)
     LaunchedEffect(vm.state.currentPage) {
         if (listState.firstVisibleItemIndex != vm.state.currentPage) {
@@ -355,7 +382,7 @@ private fun ContinuousPages(vm: ReaderViewModel, zoom: Float) {
                     vm = vm,
                     pageIndex = page,
                     zoom = zoom,
-                    onTap = { offset -> handleTap(vm, page, offset) },
+                    onTap = { offset -> handleTap(vm, page, offset, onNote) },
                     onDragStart = { offset -> handleDragStart(vm, page, offset) },
                     onDragSelect = { offset -> handleDragSelect(vm, page, offset) },
                     onDragEnd = { }
@@ -365,9 +392,15 @@ private fun ContinuousPages(vm: ReaderViewModel, zoom: Float) {
     }
 }
 
-private fun handleTap(vm: ReaderViewModel, page: Int, offset: Offset) {
+private fun handleTap(
+    vm: ReaderViewModel,
+    page: Int,
+    offset: Offset,
+    onNote: (Int, Offset) -> Unit = { _, _ -> }
+) {
     val info = vm.pages.getOrNull(page) ?: return
     when (vm.tool) {
+        Tool.NOTE -> onNote(page, offset)
         Tool.SELECT_TEXT -> {
             val text = vm.pageText(page) ?: return
             val idx = Selection.nearest(text, offset.x, offset.y, info.widthPt, info.heightPt, info.rotation)
@@ -395,6 +428,31 @@ private fun handleDragSelect(vm: ReaderViewModel, page: Int, offset: Offset) {
     val text = vm.pageText(page) ?: return
     val idx = Selection.nearest(text, offset.x, offset.y, info.widthPt, info.heightPt, info.rotation)
     if (idx >= 0) vm.extendSelection(page, idx)
+}
+
+@Composable
+private fun NoteDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.anno_text_note)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) {
+                Text(stringResource(R.string.action_ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
 }
 
 @Composable
