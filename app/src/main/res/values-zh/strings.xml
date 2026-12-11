@@ -81,6 +81,7 @@
     <string name="security_allow_print">允许打印</string>
     <string name="security_allow_copy">允许复制文字</string>
     <string name="security_allow_modify">允许修改</string>
+    <string name="security_allow_annotate">允许批注与填写表单</string>
     <string name="security_wrong_password">密码不对</string>
 
     <!-- Forms -->
