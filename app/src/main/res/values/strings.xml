@@ -93,6 +93,21 @@
     <string name="sign_clear">Clear</string>
     <string name="sign_place">Place on page</string>
 
+    <string name="export_merge">Append another PDF</string>
+    <string name="export_split">Split into files</string>
+    <string name="export_split_every">Pages per file</string>
+    <string name="export_split_range">Page range</string>
+    <string name="export_extract_done">%1$d file(s) created</string>
+    <string name="anno_edit_text">Note text</string>
+
+    <string name="export_size">Size %1$d</string>
+    <string name="export_opacity">Opacity %1$d%%</string>
+    <string name="export_tiled">Tiled</string>
+    <string name="export_skip_first">Skip first page</string>
+    <string name="export_dpi">DPI %1$d</string>
+    <string name="export_quality">Quality %1$d</string>
+    <string name="export_margin">Margin %1$d</string>
+
     <!-- Common -->
     <string name="action_undo">Undo</string>
     <string name="action_redo">Redo</string>
