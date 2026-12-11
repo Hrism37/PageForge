@@ -71,6 +71,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -116,6 +117,7 @@ fun ReaderScreen(
     var zoom by remember { mutableStateOf(1f) }
     var noteTarget by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
     val view = LocalView.current
+    val context = LocalContext.current
     val keepAwake = vm.prefs.keepScreenOn
     DisposableEffect(keepAwake) {
         view.keepScreenOn = keepAwake
@@ -188,6 +190,20 @@ fun ReaderScreen(
                             MenuItem(stringResource(R.string.pages_rotate_left)) {
                                 showMore = false
                                 vm.rotate(vm.state.currentPage, -90)
+                            }
+                            HorizontalDivider()
+                            MenuItem(
+                                if (vm.lockedRotation) stringResource(R.string.reader_unlock_rotation)
+                                else stringResource(R.string.reader_rotate)
+                            ) {
+                                showMore = false
+                                val target = if (vm.lockedRotation) {
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                } else {
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                                }
+                                (context as? android.app.Activity)?.requestedOrientation = target
+                                vm.lockedRotation = !vm.lockedRotation
                             }
                         }
                     }
