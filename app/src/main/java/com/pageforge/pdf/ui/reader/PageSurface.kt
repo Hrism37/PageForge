@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -27,10 +29,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.pageforge.pdf.core.CropInsets
+import androidx.compose.ui.unit.sp
 import com.pageforge.pdf.core.Geometry
 import com.pageforge.pdf.core.PageInfo
 import com.pageforge.pdf.core.SignatureStroke
@@ -39,10 +42,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private const val MAX_PINCH = 5f
+
 /**
  * Renders one page and routes gestures. Gesture callbacks receive coordinates in
  * cropped display points: the origin is the top-left corner of the visible page
  * area after rotation and cropping, measured in PDF points.
+ *
+ * Pan and pinch live on the page box itself, so pointer coordinates inside the
+ * callbacks stay in page space and the transform is applied for us.
  */
 @Composable
 fun PageSurface(
@@ -53,7 +61,6 @@ fun PageSurface(
     onDragStart: (Offset) -> Unit,
     onDragSelect: (Offset) -> Unit,
     onDragEnd: () -> Unit,
-    onRotateRequest: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val info = vm.pages.getOrNull(pageIndex) ?: return
@@ -65,59 +72,104 @@ fun PageSurface(
     var bitmap by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
     val inkPoints = remember(pageIndex) { mutableListOf<PointF>() }
     var inkVersion by remember(pageIndex) { mutableStateOf(0) }
+    var scale by remember(pageIndex) { mutableStateOf(1f) }
+    var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
 
-    BoxWithConstraints(modifier = modifier) {
+    // Drawing a stroke or dragging a selection must not fight the pan gesture.
+    val drawing = vm.tool == Tool.INK || vm.tool == Tool.SELECT_TEXT
+
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
         val widthDp = maxWidth * zoom
-        val heightDp = with(density) {
-            (widthDp.toPx() * (visH / visW)).toDp()
-        }
+        val heightDp = with(density) { (widthDp.toPx() * (visH / visW)).toDp() }
         val targetPx = with(density) { widthDp.toPx() }.roundToInt().coerceIn(240, 3200)
-        val scale = with(density) { targetPx.toFloat() } / visW
+        val pxPerPt = with(density) { targetPx.toFloat() } / visW
+        val boxW = constraints.maxWidth.toFloat()
+        val boxH = constraints.maxHeight.toFloat()
 
         LaunchedEffect(pageIndex, targetPx, vm.nightMode, crop) {
             bitmap = withContext(Dispatchers.IO) { vm.renderPage(pageIndex, targetPx) }
         }
+        LaunchedEffect(pageIndex) {
+            scale = 1f
+            offset = Offset.Zero
+        }
 
         Box(
             modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
                 .width(widthDp)
                 .height(heightDp)
                 .background(Color.White)
-                .pointerInput(pageIndex, vm.tool) {
+                .pointerInput(pageIndex, drawing) {
+                    if (drawing) return@pointerInput
+                    detectTransformGestures { _, pan, zoomChange, _ ->
+                        val next = (scale * zoomChange).coerceIn(1f, MAX_PINCH)
+                        scale = next
+                        offset = clampOffset(
+                            offset + pan,
+                            next,
+                            with(density) { widthDp.toPx() },
+                            with(density) { heightDp.toPx() },
+                            boxW,
+                            boxH
+                        )
+                    }
+                }
+                .pointerInput(pageIndex, vm.tool, pxPerPt) {
                     detectTapGestures(
-                        onTap = { offset ->
+                        onTap = { p ->
                             onTap(
-                                Offset(offset.x / scale + crop.left, offset.y / scale + crop.top)
+                                Offset(p.x / pxPerPt + crop.left, p.y / pxPerPt + crop.top)
                             )
                         },
-                        onDoubleTap = { offset ->
-                            val half = with(density) { widthDp.toPx() } / 2f
-                            onRotateRequest(if (offset.x < half) -90 else 90)
+                        onDoubleTap = { p ->
+                            if (scale > 1.02f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.4f
+                                offset = clampOffset(
+                                    Offset(
+                                        (boxW / 2f - p.x) * (scale - 1f),
+                                        (boxH / 2f - p.y) * (scale - 1f)
+                                    ),
+                                    scale,
+                                    with(density) { widthDp.toPx() },
+                                    with(density) { heightDp.toPx() },
+                                    boxW,
+                                    boxH
+                                )
+                            }
                         }
                     )
                 }
-                .pointerInput(pageIndex, vm.tool) {
-                    if (vm.tool != Tool.INK && vm.tool != Tool.SELECT_TEXT) return@pointerInput
+                .pointerInput(pageIndex, vm.tool, pxPerPt) {
+                    if (!drawing) return@pointerInput
                     detectDragGestures(
-                        onDragStart = { offset ->
-                            val p = Offset(offset.x / scale + crop.left, offset.y / scale + crop.top)
+                        onDragStart = { p ->
+                            val pt = toPoint(p, pxPerPt, crop.left, crop.top)
                             if (vm.tool == Tool.INK) {
                                 inkPoints.clear()
-                                inkPoints.add(toPdf(p, info))
+                                inkPoints.add(toPdf(pt, info))
                             }
-                            onDragStart(p)
+                            onDragStart(pt)
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            val p = Offset(
-                                change.position.x / scale + crop.left,
-                                change.position.y / scale + crop.top
-                            )
+                            val pt = toPoint(change.position, pxPerPt, crop.left, crop.top)
                             if (vm.tool == Tool.INK) {
-                                inkPoints.add(toPdf(p, info))
+                                inkPoints.add(toPdf(pt, info))
                                 inkVersion++
                             } else {
-                                onDragSelect(p)
+                                onDragSelect(pt)
                             }
                         },
                         onDragEnd = {
@@ -151,7 +203,7 @@ fun PageSurface(
                 if (bmp != null && !bmp.isRecycled) drawImage(bmp.asImageBitmap())
             }
 
-            val painted = annotationsFor(vm, pageIndex)
+            val painted = vm.annotations.filter { it.pageIndex == pageIndex }
             if (painted.isNotEmpty()) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     painted.forEach { a ->
@@ -159,10 +211,10 @@ fun PageSurface(
                             a.rect.left, a.rect.bottom, a.rect.right, a.rect.top,
                             info.widthPt, info.heightPt, info.rotation
                         )
-                        val left = (r.left - crop.left) * scale / density.density
-                        val top = (r.top - crop.top) * scale / density.density
-                        val w = r.width() * scale / density.density
-                        val h = r.height() * scale / density.density
+                        val left = (r.left - crop.left) * pxPerPt
+                        val top = (r.top - crop.top) * pxPerPt
+                        val w = r.width() * pxPerPt
+                        val h = r.height() * pxPerPt
                         if (a.type == com.pageforge.pdf.core.AnnoType.INK) {
                             drawRect(
                                 color = Color(a.color).copy(alpha = 0.12f),
@@ -172,8 +224,8 @@ fun PageSurface(
                         } else if (a.type == com.pageforge.pdf.core.AnnoType.NOTE) {
                             drawCircle(
                                 color = Color(a.color),
-                                radius = (6 * density.density),
-                                center = Offset(left + 6, top + 6)
+                                radius = 7f,
+                                center = Offset(left + 7f, top + 7f)
                             )
                         }
                     }
@@ -189,15 +241,15 @@ fun PageSurface(
                         val (dx, dy) = Geometry.pdfToDisplay(
                             p.x, p.y, info.widthPt, info.heightPt, info.rotation
                         )
-                        val x = (dx - crop.left) * scale / density.density
-                        val y = (dy - crop.top) * scale / density.density
+                        val x = (dx - crop.left) * pxPerPt
+                        val y = (dy - crop.top) * pxPerPt
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
                     drawPath(
                         path = path,
                         color = Color(vm.inkColor),
                         style = Stroke(
-                            width = (vm.inkWidth * scale / density.density).coerceAtLeast(1.5f),
+                            width = (vm.inkWidth * pxPerPt).coerceAtLeast(1.6f),
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
@@ -205,13 +257,30 @@ fun PageSurface(
                 }
             }
 
-            SelectionOverlay(vm, pageIndex, info, scale / density.density)
+            SelectionOverlay(vm, pageIndex, info, pxPerPt)
         }
     }
 }
 
-private fun annotationsFor(vm: ReaderViewModel, pageIndex: Int) =
-    vm.annotations.filter { it.pageIndex == pageIndex }
+/** Keeps the page from being dragged off screen; centred on both axes. */
+private fun clampOffset(
+    proposed: Offset,
+    scale: Float,
+    pageW: Float,
+    pageH: Float,
+    boxW: Float,
+    boxH: Float
+): Offset {
+    val maxX = ((pageW * scale - boxW) / 2f).coerceAtLeast(0f)
+    val maxY = ((pageH * scale - boxH) / 2f).coerceAtLeast(0f)
+    return Offset(
+        proposed.x.coerceIn(-maxX, maxX),
+        proposed.y.coerceIn(-maxY, maxY)
+    )
+}
+
+private fun toPoint(p: Offset, pxPerPt: Float, cropLeft: Float, cropTop: Float): Offset =
+    Offset(p.x / pxPerPt + cropLeft, p.y / pxPerPt + cropTop)
 
 private fun toPdf(p: Offset, info: PageInfo): PointF {
     val (ux, uy) = Geometry.displayToPdf(p.x, p.y, info.widthPt, info.heightPt, info.rotation)
