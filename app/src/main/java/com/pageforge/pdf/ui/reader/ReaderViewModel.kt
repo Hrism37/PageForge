@@ -64,6 +64,8 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     var inkColor by mutableStateOf(0xFF1F4B43.toInt())
     var inkWidth by mutableStateOf(1.6f)
 
+    var lockedRotation by mutableStateOf(false)
+
     var selection by mutableStateOf<TextSelection?>(null)
         private set
     private var pageTexts = HashMap<Int, PageText>()
