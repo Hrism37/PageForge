@@ -39,6 +39,7 @@ import com.pageforge.pdf.ui.theme.PageForgeTheme
  */
 private sealed interface Route {
     data object Library : Route
+    data object Settings : Route
     data object Reader : Route
     data object Pages : Route
     data object Export : Route
@@ -150,7 +151,12 @@ private fun PageForgeApp_(
         Route.Library -> com.pageforge.pdf.ui.library.LibraryScreen(
             wide = wide,
             requestPicker = requestPicker,
-            onOpen = open
+            onOpen = open,
+            onOpenSettings = { route = Route.Settings }
+        )
+        Route.Settings -> com.pageforge.pdf.ui.settings.SettingsScreen(
+            onBack = { route = Route.Library },
+            onOpenDoc = open
         )
         Route.Reader -> ReaderScreen(
             vm = reader,
@@ -191,6 +197,7 @@ private fun PageForgeApp_(
     BackHandler(enabled = route != Route.Library) {
         when (route) {
             Route.Reader -> requestExit()
+            Route.Settings -> route = Route.Library
             else -> route = Route.Reader
         }
     }
