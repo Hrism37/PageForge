@@ -4,14 +4,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -21,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pageforge.pdf.ui.dialogs.PasswordDialog
 import com.pageforge.pdf.ui.reader.ReaderScreen
@@ -108,7 +114,24 @@ private fun PageForgeApp_(
     val reader: ReaderViewModel = viewModel()
     var route by remember { mutableStateOf<Route>(Route.Library) }
     var showPassword by remember { mutableStateOf(false) }
+    var showUnsaved by remember { mutableStateOf(false) }
     var lastUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val exitReader: () -> Unit = {
+        reader.closeQuietly()
+        route = Route.Library
+    }
+
+    // Leaving with edits asks once; the save action routes through export.
+    val requestExit: () -> Unit = {
+        if (reader.dirty) {
+            pendingExit = exitReader
+            showUnsaved = true
+        } else {
+            exitReader()
+        }
+    }
 
     val open: (Uri) -> Unit = { uri ->
         lastUri = uri
@@ -132,10 +155,7 @@ private fun PageForgeApp_(
         Route.Reader -> ReaderScreen(
             vm = reader,
             wide = wide,
-            onBack = {
-                reader.closeQuietly()
-                route = Route.Library
-            },
+            onBack = requestExit,
             onOpenPages = { route = Route.Pages },
             onOpenExport = { route = Route.Export },
             onOpenSecurity = { route = Route.Security },
@@ -165,6 +185,41 @@ private fun PageForgeApp_(
         Route.Sign -> com.pageforge.pdf.ui.sign.SignScreen(
             vm = reader,
             onDone = { route = Route.Reader }
+        )
+    }
+
+    BackHandler(enabled = route != Route.Library) {
+        when (route) {
+            Route.Reader -> requestExit()
+            else -> route = Route.Reader
+        }
+    }
+
+    if (showUnsaved) {
+        AlertDialog(
+            onDismissRequest = { showUnsaved = false; pendingExit = null },
+            title = { Text(stringResource(R.string.unsaved_changes)) },
+            text = { Text(stringResource(R.string.unsaved_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showUnsaved = false
+                    route = Route.Export
+                    pendingExit = null
+                }) { Text(stringResource(R.string.action_save_as)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        showUnsaved = false
+                        pendingExit = null
+                    }) { Text(stringResource(R.string.action_cancel)) }
+                    TextButton(onClick = {
+                        showUnsaved = false
+                        pendingExit?.invoke()
+                        pendingExit = null
+                    }) { Text(stringResource(R.string.discard)) }
+                }
+            }
         )
     }
 
