@@ -130,4 +130,17 @@
     <string name="error_password">这份文档有密码保护</string>
     <string name="loading">正在打开…</string>
     <string name="percent">%1$d%%</string>
+    <string name="settings_title">设置</string>
+    <string name="settings_reading">阅读</string>
+    <string name="settings_keep_awake">保持屏幕常亮</string>
+    <string name="settings_keep_awake_desc">打开文档时不让屏幕自动变暗</string>
+    <string name="settings_night">夜间模式</string>
+    <string name="settings_night_desc">打开文档时反转页面配色</string>
+    <string name="settings_default_view">默认排版</string>
+    <string name="settings_storage">存储</string>
+    <string name="settings_clear_recents">清空最近文档</string>
+    <string name="settings_clear_recents_desc">只清除列表，文件仍保留在设备上</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_version">版本 %1$s</string>
+    <string name="settings_license">遵循 Apache-2.0 许可，渲染与写入使用 PDFBox-Android。</string>
 </resources>
