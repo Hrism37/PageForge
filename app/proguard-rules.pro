@@ -1,0 +1,6 @@
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**
+-dontwarn java.awt.**
+-keep class com.pageforge.pdf.core.** { *; }
