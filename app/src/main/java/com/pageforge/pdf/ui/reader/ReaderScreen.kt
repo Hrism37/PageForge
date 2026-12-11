@@ -266,7 +266,7 @@ fun ReaderScreen(
             onDismiss = { noteTarget = null },
             onConfirm = { text ->
                 noteTarget = null
-                vm.addNote(offset.x, offset.y, text, vm.markupColor)
+                vm.addNote(offset.x, offset.y, text, vm.markupColor, page)
             }
         )
     }
@@ -426,7 +426,7 @@ private fun handleTap(
         }
         Tool.ERASER -> {
             val (ux, uy) = Geometry.displayToPdf(offset.x, offset.y, info.widthPt, info.heightPt, info.rotation)
-            vm.eraseAt(ux, uy, 10f)
+            vm.eraseAt(ux, uy, 10f, page)
         }
         else -> Unit
     }
