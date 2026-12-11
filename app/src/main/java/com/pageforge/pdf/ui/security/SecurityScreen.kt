@@ -67,10 +67,16 @@ fun SecurityScreen(vm: ReaderViewModel, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
+    // Protection is written to a detached copy: encrypting the live document
+    // would make the renderer fail on the next page draw.
+    var pending by remember { mutableStateOf<(suspend (android.net.Uri) -> Boolean)?>(null) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        val apply = pending
+        pending = null
+        if (uri == null || apply == null) return@rememberLauncherForActivityResult
         busy = true
-        vm.saveTo(uri) { ok ->
+        scope.launch {
+            val ok = apply(uri)
             busy = false
             if (!ok) message = appContext.getString(R.string.error_save)
         }
@@ -144,16 +150,10 @@ fun SecurityScreen(vm: ReaderViewModel, onDone: () -> Unit) {
                         allowAnnotate = allowAnnotate,
                         allowForms = allowForms
                     )
-                    scope.launch {
-                        val ok = vm.withDoc { doc ->
-                            SecurityEngine.encrypt(doc, opts)
-                            true
-                        } == true
-                        vm.markDirty()
-                        busy = false
-                        if (ok) saveAs.launch(vm.state.title.ifBlank { "protected.pdf" })
-                        else message = appContext.getString(R.string.error_save)
+                    pending = { uri ->
+                        vm.saveCopyTo(uri) { doc -> SecurityEngine.encrypt(doc, opts) }
                     }
+                    saveAs.launch(vm.state.title.ifBlank { "protected.pdf" })
                 },
                 enabled = !busy && userPassword.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
@@ -165,16 +165,10 @@ fun SecurityScreen(vm: ReaderViewModel, onDone: () -> Unit) {
                 onClick = {
                     if (vm.doc == null) return@OutlinedButton
                     busy = true
-                    scope.launch {
-                        val ok = vm.withDoc { doc ->
-                            SecurityEngine.removeEncryption(doc)
-                            true
-                        } == true
-                        vm.markDirty()
-                        busy = false
-                        if (ok) saveAs.launch(vm.state.title.ifBlank { "unlocked.pdf" })
-                        else message = appContext.getString(R.string.error_save)
+                    pending = { uri ->
+                        vm.saveCopyTo(uri) { doc -> SecurityEngine.removeEncryption(doc) }
                     }
+                    saveAs.launch(vm.state.title.ifBlank { "unlocked.pdf" })
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
