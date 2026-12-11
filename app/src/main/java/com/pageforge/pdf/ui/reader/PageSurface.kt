@@ -176,13 +176,14 @@ fun PageSurface(
                             if (vm.tool == Tool.INK) {
                                 if (inkPoints.size >= 2) {
                                     vm.addInk(
-                                        listOf(
+                                        strokes = listOf(
                                             SignatureStroke(
                                                 points = inkPoints.toList(),
                                                 colorArgb = vm.inkColor,
                                                 widthPt = vm.inkWidth
                                             )
-                                        )
+                                        ),
+                                        pageIndex = pageIndex
                                     )
                                 }
                                 inkPoints.clear()
