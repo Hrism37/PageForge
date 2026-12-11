@@ -75,32 +75,31 @@ fun PagesScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var showMove by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
     val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val doc = vm.doc ?: return@rememberLauncherForActivityResult
+        if (vm.doc == null) return@rememberLauncherForActivityResult
         importing = true
         scope.launch {
-            val added = withContext(Dispatchers.IO) {
-                runCatching {
-                    val temp = File(appContext.cacheDir, "import.pdf")
+            val at = vm.state.currentPage + 1
+            val added = vm.editPages(at.coerceAtMost(vm.pages.size)) { doc ->
+                val temp = File(appContext.cacheDir, "import.pdf")
+                try {
                     appContext.contentResolver.openInputStream(uri)?.use { input ->
                         temp.outputStream().use { out -> input.copyTo(out) }
-                    } ?: return@runCatching 0
-                    val source = PDDocument.load(temp)
-                    try {
-                        val all = (0 until source.numberOfPages).toList()
-                        PdfEngine.importPagesFrom(doc, source, all, vm.state.currentPage + 1)
-                    } finally {
-                        runCatching { source.close() }
-                        temp.delete()
+                    } ?: return@editPages
+                    PDDocument.load(temp).use { source ->
+                        PdfEngine.importPagesFrom(doc, source, (0 until source.numberOfPages).toList(), at)
                     }
-                }.getOrDefault(0)
+                } finally {
+                    temp.delete()
+                }
             }
             importing = false
-            if (added > 0) vm.refreshPages()
+            if (!added) message = appContext.getString(R.string.error_open)
         }
     }
 
@@ -141,26 +140,35 @@ fun PagesScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     ActionButton(Icons.AutoMirrored.Filled.RotateLeft, R.string.pages_rotate_left, selected.isNotEmpty()) {
-                        selected.sortedDescending().forEach { vm.rotate(it, -90) }
+                        val picks = selected.toList()
                         selected.clear()
+                        scope.launch {
+                            vm.editPages(block = { doc ->
+                                picks.forEach { PdfEngine.rotatePage(doc, it, -90) }
+                            })
+                        }
                     }
                     ActionButton(Icons.AutoMirrored.Filled.RotateRight, R.string.pages_rotate_right, selected.isNotEmpty()) {
-                        selected.sortedDescending().forEach { vm.rotate(it, 90) }
+                        val picks = selected.toList()
                         selected.clear()
+                        scope.launch {
+                            vm.editPages(block = { doc ->
+                                picks.forEach { PdfEngine.rotatePage(doc, it, 90) }
+                            })
+                        }
                     }
                     ActionButton(Icons.Filled.ContentCopy, R.string.pages_duplicate, selected.isNotEmpty()) {
-                        vm.doc?.let { PdfEngine.duplicatePages(it, selected) }
+                        val picks = selected.toList()
                         selected.clear()
-                        vm.refreshPages()
+                        scope.launch { vm.editPages(block = { PdfEngine.duplicatePages(it, picks) }) }
                     }
                     ActionButton(Icons.Filled.Delete, R.string.pages_delete, selected.isNotEmpty()) {
                         confirmDelete = true
                     }
                     ActionButton(Icons.Filled.Add, R.string.pages_insert_blank, selected.isNotEmpty()) {
                         val at = selected.max()
-                        vm.doc?.let { PdfEngine.insertBlank(it, at) }
                         selected.clear()
-                        vm.refreshPages()
+                        scope.launch { vm.editPages(block = { PdfEngine.insertBlank(it, at) }) }
                     }
                     ActionButton(Icons.Filled.FileOpen, R.string.pages_import, !importing) {
                         runCatching { importLauncher.launch(arrayOf("application/pdf")) }
@@ -213,9 +221,9 @@ fun PagesScreen(
             onDismiss = { showMove = false },
             onConfirm = { to ->
                 showMove = false
-                vm.doc?.let { PdfEngine.movePages(it, selected.toList(), to) }
+                val picks = selected.toList()
                 selected.clear()
-                vm.refreshPages()
+                scope.launch { vm.editPages(block = { PdfEngine.movePages(it, picks, to) }) }
             }
         )
     }
@@ -227,15 +235,29 @@ fun PagesScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    vm.doc?.let { PdfEngine.deletePages(it, selected) }
+                    val picks = selected.toList()
                     selected.clear()
-                    vm.refreshPages()
+                    val target = (vm.state.currentPage).coerceAtMost((vm.pages.size - picks.size - 1).coerceAtLeast(0))
+                    scope.launch {
+                        vm.editPages(target, block = { PdfEngine.deletePages(it, picks) })
+                    }
                 }) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            }
+        )
+    }
+
+    message?.let { text ->
+        AlertDialog(
+            onDismissRequest = { message = null },
+            title = { Text(stringResource(R.string.error_open)) },
+            text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = { message = null }) { Text(stringResource(R.string.action_ok)) }
             }
         )
     }
