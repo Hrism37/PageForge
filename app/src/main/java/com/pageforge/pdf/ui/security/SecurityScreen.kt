@@ -129,31 +129,27 @@ fun SecurityScreen(vm: ReaderViewModel, onDone: () -> Unit) {
             PermissionRow(stringResource(R.string.security_allow_print), allowPrint) { allowPrint = it }
             PermissionRow(stringResource(R.string.security_allow_copy), allowCopy) { allowCopy = it }
             PermissionRow(stringResource(R.string.security_allow_modify), allowModify) { allowModify = it }
-            PermissionRow(stringResource(R.string.anno_highlight), allowAnnotate) { allowAnnotate = it }
-            PermissionRow(stringResource(R.string.form_title), allowForms) { allowForms = it }
+            PermissionRow(stringResource(R.string.security_allow_annotate), allowAnnotate) { allowAnnotate = it }
 
             Button(
                 onClick = {
-                    val doc = vm.doc ?: return@Button
+                    if (vm.doc == null) return@Button
                     busy = true
+                    val opts = SecurityOptions(
+                        userPassword = userPassword,
+                        ownerPassword = ownerPassword,
+                        allowPrint = allowPrint,
+                        allowCopy = allowCopy,
+                        allowModify = allowModify,
+                        allowAnnotate = allowAnnotate,
+                        allowForms = allowForms
+                    )
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            runCatching {
-                                SecurityEngine.encrypt(
-                                    doc,
-                                    SecurityOptions(
-                                        userPassword = userPassword,
-                                        ownerPassword = ownerPassword,
-                                        allowPrint = allowPrint,
-                                        allowCopy = allowCopy,
-                                        allowModify = allowModify,
-                                        allowAnnotate = allowAnnotate,
-                                        allowForms = allowForms
-                                    )
-                                )
-                                true
-                            }.getOrDefault(false)
-                        }
+                        val ok = vm.withDoc { doc ->
+                            SecurityEngine.encrypt(doc, opts)
+                            true
+                        } == true
+                        vm.markDirty()
                         busy = false
                         if (ok) saveAs.launch(vm.state.title.ifBlank { "protected.pdf" })
                         else message = appContext.getString(R.string.error_save)
@@ -167,15 +163,14 @@ fun SecurityScreen(vm: ReaderViewModel, onDone: () -> Unit) {
 
             OutlinedButton(
                 onClick = {
-                    val doc = vm.doc ?: return@OutlinedButton
+                    if (vm.doc == null) return@OutlinedButton
                     busy = true
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            runCatching {
-                                SecurityEngine.removeEncryption(doc)
-                                true
-                            }.getOrDefault(false)
-                        }
+                        val ok = vm.withDoc { doc ->
+                            SecurityEngine.removeEncryption(doc)
+                            true
+                        } == true
+                        vm.markDirty()
                         busy = false
                         if (ok) saveAs.launch(vm.state.title.ifBlank { "unlocked.pdf" })
                         else message = appContext.getString(R.string.error_save)
