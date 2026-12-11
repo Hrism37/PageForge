@@ -81,6 +81,7 @@
     <string name="security_allow_print">Allow printing</string>
     <string name="security_allow_copy">Allow copying text</string>
     <string name="security_allow_modify">Allow modifying</string>
+    <string name="security_allow_annotate">Allow comments and forms</string>
     <string name="security_wrong_password">Wrong password</string>
 
     <!-- Forms -->
