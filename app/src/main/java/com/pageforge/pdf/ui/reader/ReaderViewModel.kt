@@ -455,9 +455,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         return ok
     }
 
-    fun addInk(strokes: List<com.pageforge.pdf.core.SignatureStroke>): Boolean {
+    fun addInk(
+        strokes: List<com.pageforge.pdf.core.SignatureStroke>,
+        pageIndex: Int = state.currentPage
+    ): Boolean {
         val d = doc ?: return false
-        val page = state.currentPage
+        val page = pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         val ok = synchronized(docLock) {
             runCatching {
                 rememberUndoLocked()
@@ -471,12 +474,19 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         return ok
     }
 
-    fun addNote(xPt: Float, yPt: Float, text: String, color: Int): Boolean {
+    fun addNote(
+        xPt: Float,
+        yPt: Float,
+        text: String,
+        color: Int,
+        pageIndex: Int = state.currentPage
+    ): Boolean {
         val d = doc ?: return false
+        val page = pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         val ok = synchronized(docLock) {
             runCatching {
                 rememberUndoLocked()
-                AnnotateEngine.addNote(d, state.currentPage, xPt, yPt, text, color)
+                AnnotateEngine.addNote(d, page, xPt, yPt, text, color)
             }.getOrDefault(false)
         }
         if (ok) {
@@ -486,8 +496,13 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         return ok
     }
 
-    fun eraseAt(xp: Float, yp: Float, tolerancePt: Float): AnnoInfo? {
-        val page = state.currentPage
+    fun eraseAt(
+        xp: Float,
+        yp: Float,
+        tolerancePt: Float,
+        pageIndex: Int = state.currentPage
+    ): AnnoInfo? {
+        val page = pageIndex
         val hit = annotations.firstOrNull { a ->
             a.pageIndex == page && AnnotateEngine.inkHits(
                 android.graphics.RectF(xp, yp, xp, yp), a.rect, tolerancePt
