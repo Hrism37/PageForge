@@ -31,7 +31,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -146,7 +146,7 @@ fun ReaderScreen(
                         Icon(Icons.Filled.TableChart, contentDescription = stringResource(R.string.reader_thumbnails))
                     }
                     IconButton(onClick = { panel = toggle(panel, Panel.OUTLINE) }) {
-                        Icon(Icons.Filled.List, contentDescription = stringResource(R.string.reader_outline))
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.reader_outline))
                     }
                     Box {
                         IconButton(onClick = { showMore = true }) {
