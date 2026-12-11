@@ -66,7 +66,11 @@ jobs:
           fi
 
       - name: Assemble debug and release
-        run: ./gradlew --no-daemon assembleDebug assembleRelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug assembleRelease
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
