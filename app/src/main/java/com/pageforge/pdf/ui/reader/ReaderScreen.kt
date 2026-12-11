@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
@@ -87,7 +88,7 @@ private val PaletteColors = listOf(
     0xFFBA68C8.toInt()
 )
 
-private enum class Panel { NONE, THUMBS, OUTLINE, SEARCH, CROP }
+private enum class Panel { NONE, THUMBS, OUTLINE, SEARCH, ANNOS, CROP }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,6 +149,12 @@ fun ReaderScreen(
                     IconButton(onClick = { panel = toggle(panel, Panel.OUTLINE) }) {
                         Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.reader_outline))
                     }
+                    IconButton(onClick = { panel = toggle(panel, Panel.ANNOS) }) {
+                        Icon(
+                            Icons.Filled.Comment,
+                            contentDescription = stringResource(R.string.anno_list)
+                        )
+                    }
                     Box {
                         IconButton(onClick = { showMore = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.action_more))
@@ -188,7 +195,7 @@ fun ReaderScreen(
         }
     ) { padding ->
         Row(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (wide && (panel == Panel.THUMBS || panel == Panel.OUTLINE)) {
+            if (wide && (panel == Panel.THUMBS || panel == Panel.OUTLINE || panel == Panel.ANNOS)) {
                 Surface(
                     modifier = Modifier.width(280.dp).fillMaxHeight(),
                     tonalElevation = 1.dp
@@ -200,7 +207,7 @@ fun ReaderScreen(
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 PageHost(vm, zoom, wide, Modifier.fillMaxSize())
 
-                if (!wide && (panel == Panel.THUMBS || panel == Panel.OUTLINE)) {
+                if (!wide && (panel == Panel.THUMBS || panel == Panel.OUTLINE || panel == Panel.ANNOS)) {
                     Surface(
                         modifier = Modifier.fillMaxHeight().width(272.dp),
                         tonalElevation = 3.dp,
@@ -517,10 +524,72 @@ private fun ReaderViewModel.cycleMode() {
 }
 
 @Composable
+private fun AnnotationPanel(vm: ReaderViewModel, modifier: Modifier = Modifier) {
+    val items = vm.annotations
+    if (items.isEmpty()) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = stringResource(R.string.anno_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(20.dp)
+            )
+        }
+        return
+    }
+    LazyColumn(modifier = modifier, contentPadding = PaddingValues(8.dp)) {
+        items(items.size) { i ->
+            val anno = items[i]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { vm.setPage(anno.pageIndex) }
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(Color(anno.color), RoundedCornerShape(percent = 50))
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(typeLabel(anno.type)),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.anno_go_to, anno.pageIndex + 1),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { vm.deleteAnnotation(anno) }) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.anno_delete)
+                    )
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+private fun typeLabel(type: AnnoType): Int = when (type) {
+    AnnoType.HIGHLIGHT -> R.string.anno_highlight
+    AnnoType.UNDERLINE -> R.string.anno_underline
+    AnnoType.STRIKEOUT -> R.string.anno_strikeout
+    AnnoType.INK -> R.string.anno_ink
+    AnnoType.NOTE -> R.string.anno_text_note
+}
+
+@Composable
 private fun PanelContent(vm: ReaderViewModel, panel: Panel, modifier: Modifier = Modifier) {
     when (panel) {
         Panel.THUMBS -> ThumbnailPanel(vm, modifier)
         Panel.OUTLINE -> OutlinePanel(vm, modifier)
+        Panel.ANNOS -> AnnotationPanel(vm, modifier)
         else -> Box(modifier)
     }
 }
