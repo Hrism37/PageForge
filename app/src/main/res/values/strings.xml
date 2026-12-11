@@ -27,6 +27,7 @@
     <string name="reader_spread">Two pages</string>
     <string name="reader_continuous">Continuous</string>
     <string name="reader_rotate">Rotate screen</string>
+    <string name="reader_unlock_rotation">Unlock rotation</string>
     <string name="reader_tap_page">Tap to toggle chrome</string>
     <string name="reader_annotations">Annotations</string>
 
