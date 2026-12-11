@@ -177,7 +177,7 @@ private fun DrawScope.drawInk(points: List<Offset>, color: Color, widthDp: Float
             val prev = points[i - 1]
             val cur = points[i]
             val mid = Offset((prev.x + cur.x) / 2f, (prev.y + cur.y) / 2f)
-            quadraticBezierTo(prev.x, prev.y, mid.x, mid.y)
+            quadraticTo(prev.x, prev.y, mid.x, mid.y)
             i++
         }
         lineTo(points.last().x, points.last().y)
