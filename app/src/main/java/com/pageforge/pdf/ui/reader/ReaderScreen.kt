@@ -131,6 +131,27 @@ fun ReaderScreen(
         return
     }
 
+    val failure = state.error
+    if (failure != null && failure != "password") {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(32.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (failure == "empty") R.string.library_empty_title else R.string.error_open
+                    ),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) {
+                    Text(stringResource(R.string.reader_back))
+                }
+            }
+        }
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -453,7 +474,7 @@ private fun NoteDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.anno_text_note)) },
+        title = { Text(stringResource(R.string.anno_edit_text)) },
         text = {
             OutlinedTextField(
                 value = text,
@@ -619,7 +640,19 @@ private fun AnnotationPanel(vm: ReaderViewModel, modifier: Modifier = Modifier) 
         }
         return
     }
-    LazyColumn(modifier = modifier, contentPadding = PaddingValues(8.dp)) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        item {
+            Text(
+                text = stringResource(R.string.reader_annotations),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
         items(items.size) { i ->
             val anno = items[i]
             Row(
