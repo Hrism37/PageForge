@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -539,6 +541,12 @@ private fun ReaderBottomBar(
                 ToolButton(vm, Tool.INK, Icons.Filled.Brush, R.string.anno_ink)
                 ToolButton(vm, Tool.ERASER, Icons.Filled.Delete, R.string.anno_eraser)
                 ToolButton(vm, Tool.NOTE, Icons.Filled.Info, R.string.anno_text_note)
+                IconButton(onClick = { vm.undo() }, enabled = vm.canUndo) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.action_undo))
+                }
+                IconButton(onClick = { vm.redo() }, enabled = vm.canRedo) {
+                    Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = stringResource(R.string.action_redo))
+                }
                 IconButton(onClick = onTogglePalette) {
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.anno_color))
                 }
