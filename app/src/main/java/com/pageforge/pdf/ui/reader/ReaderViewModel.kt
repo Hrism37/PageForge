@@ -1,0 +1,417 @@
+package com.pageforge.pdf.ui.reader
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.pageforge.pdf.core.AnnoInfo
+import com.pageforge.pdf.core.AnnotateEngine
+import com.pageforge.pdf.core.CropInsets
+import com.pageforge.pdf.core.Geometry
+import com.pageforge.pdf.core.OutlineNode
+import com.pageforge.pdf.core.PageInfo
+import com.pageforge.pdf.core.PageText
+import com.pageforge.pdf.core.PdfEngine
+import com.pageforge.pdf.core.SearchHit
+import com.pageforge.pdf.core.Selection
+import com.pageforge.pdf.core.TextSelection
+import com.pageforge.pdf.core.Tool
+import com.pageforge.pdf.core.ViewMode
+import com.pageforge.pdf.data.Prefs
+import com.pageforge.pdf.data.UriFiles
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+data class ReaderUiState(
+    val loading: Boolean = true,
+    val error: String? = null,
+    val pageCount: Int = 0,
+    val currentPage: Int = 0,
+    val title: String = ""
+)
+
+class ReaderViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val prefs = Prefs(app)
+
+    var doc: PDDocument? = null
+        private set
+    private var renderer: com.tom_roush.pdfbox.rendering.PDFRenderer? = null
+
+    var state by mutableStateOf(ReaderUiState())
+        private set
+
+    val pages = mutableStateListOf<PageInfo>()
+    val annotations = mutableStateListOf<AnnoInfo>()
+    val outline = mutableStateListOf<OutlineNode>()
+
+    var tool by mutableStateOf(Tool.NONE)
+    var viewMode by mutableStateOf(
+        runCatching { ViewMode.valueOf(prefs.viewMode) }.getOrDefault(ViewMode.SINGLE)
+    )
+    var nightMode by mutableStateOf(prefs.nightInvert)
+    var crop by mutableStateOf(CropInsets.NONE)
+
+    var markupColor by mutableStateOf(0xFFFFD54F.toInt())
+    var inkColor by mutableStateOf(0xFF1F4B43.toInt())
+    var inkWidth by mutableStateOf(1.6f)
+
+    var selection by mutableStateOf<TextSelection?>(null)
+        private set
+    private var pageTexts = HashMap<Int, PageText>()
+    private var anchorIndex = -1
+
+    var searchQuery by mutableStateOf("")
+    var searchHits by mutableStateOf<List<SearchHit>>(emptyList())
+    var searchRunning by mutableStateOf(false)
+
+    var pendingUri: Uri? = null
+        private set
+    var dirty by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+
+    private val bitmapCache = object : LinkedHashMap<Long, Bitmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Bitmap>?): Boolean {
+            val tooMany = size > 10
+            if (tooMany) eldest?.value?.recycle()
+            return tooMany
+        }
+    }
+
+    private fun cacheKey(page: Int, widthPx: Int, night: Boolean, cropHash: Int): Long =
+        (page.toLong() shl 40) or (widthPx.toLong() shl 16) or
+            (cropHash.toLong() shl 1) or (if (night) 1L else 0L)
+
+    fun open(uri: Uri, password: String? = null) {
+        state = state.copy(loading = true, error = null)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val context = getApplication<Application>()
+                    val cached = File(context.cacheDir, "open.pdf")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        cached.outputStream().use { out -> input.copyTo(out) }
+                    } ?: error("cannot read")
+                    val d = PdfEngine.load(cached, password)
+                    Triple(d, PdfEngine.pageInfos(d), UriFiles.displayName(context, uri))
+                }
+            }
+            result.onSuccess { (d, infos, name) ->
+                closeQuietly()
+                doc = d
+                renderer = PdfEngine.renderer(d)
+                pages.clear()
+                pages.addAll(infos)
+                pendingUri = uri
+                val last = prefs.lastPageFor(uri).coerceIn(0, (infos.size - 1).coerceAtLeast(0))
+                annotations.clear()
+                annotations.addAll(runCatching { AnnotateEngine.list(d) }.getOrDefault(emptyList()))
+                outline.clear()
+                outline.addAll(runCatching { PdfEngine.outline(d) }.getOrDefault(emptyList()))
+                state = ReaderUiState(
+                    loading = false,
+                    error = null,
+                    pageCount = infos.size,
+                    currentPage = last,
+                    title = name
+                )
+                dirty = false
+                if (infos.isEmpty()) state = state.copy(error = "empty")
+            }.onFailure { e ->
+                state = state.copy(
+                    loading = false,
+                    error = if (e is com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
+                        "password"
+                    } else {
+                        e.message ?: e.javaClass.simpleName
+                    }
+                )
+            }
+        }
+    }
+
+    fun renderPage(pageIndex: Int, widthPx: Int): Bitmap? {
+        val r = renderer ?: return null
+        if (pageIndex !in pages.indices) return null
+        val info = pages[pageIndex]
+        val key = cacheKey(pageIndex, widthPx, nightMode, crop.hashCode())
+        bitmapCache[key]?.let { if (!it.isRecycled) return it }
+        val bmp = runCatching {
+            var b = PdfEngine.renderPage(r, pageIndex, widthPx, info)
+            val (dw, dh) = PdfEngine.displaySize(info)
+            if (dw > 0f && dh > 0f) {
+                val scale = widthPx / dw
+                val cl = (crop.left * scale).toInt().coerceIn(0, b.width - 1)
+                val ct = (crop.top * scale).toInt().coerceIn(0, b.height - 1)
+                val cr = (crop.right * scale).toInt().coerceIn(0, b.width - cl - 1)
+                val cb = (crop.bottom * scale).toInt().coerceIn(0, b.height - ct - 1)
+                val w = b.width - cl - cr
+                val h = b.height - ct - cb
+                if ((cl > 0 || ct > 0 || cr > 0 || cb > 0) && w > 0 && h > 0) {
+                    b = Bitmap.createBitmap(b, cl, ct, w, h)
+                }
+            }
+            if (nightMode) invert(b) else b
+        }.getOrNull() ?: return null
+        bitmapCache[key] = bmp
+        return bmp
+    }
+
+    private fun invert(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint()
+        val matrix = android.graphics.ColorMatrix().apply { set(floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f,
+            0f, -1f, 0f, 0f, 255f,
+            0f, 0f, -1f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f
+        )) }
+        paint.colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
+    fun pageText(pageIndex: Int): PageText? {
+        pageTexts[pageIndex]?.let { return it }
+        val d = doc ?: return null
+        val t = runCatching { PdfEngine.extractPageText(d, pageIndex) }.getOrNull() ?: return null
+        pageTexts[pageIndex] = t
+        return t
+    }
+
+    fun invalidateText(pageIndex: Int? = null) {
+        if (pageIndex == null) pageTexts.clear() else pageTexts.remove(pageIndex)
+    }
+
+    fun setPage(index: Int) {
+        val clamped = index.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        if (clamped != state.currentPage) {
+            state = state.copy(currentPage = clamped)
+            clearSelection()
+        }
+        pendingUri?.let { prefs.savePosition(it, clamped) }
+    }
+
+    fun pickTool(t: Tool) {
+        tool = if (tool == t) Tool.NONE else t
+        if (tool != Tool.SELECT_TEXT) clearSelection()
+    }
+
+    fun setMode(m: ViewMode) {
+        viewMode = m
+        prefs.viewMode = m.name
+    }
+
+    fun toggleNight(): Boolean {
+        nightMode = !nightMode
+        prefs.nightInvert = nightMode
+        bitmapCache.clear()
+        return nightMode
+    }
+
+    fun applyCrop(c: CropInsets) {
+        crop = c
+        bitmapCache.clear()
+    }
+
+    fun beginSelection(pageIndex: Int, index: Int, extendWord: Boolean = false) {
+        val text = pageText(pageIndex) ?: return
+        anchorIndex = if (extendWord) {
+            val (s, e) = Selection.wordAt(text, index)
+            selection = Selection.build(text, s, e)
+            s
+        } else {
+            index
+        }
+        if (!extendWord) {
+            selection = Selection.build(text, index, index)
+        }
+    }
+
+    fun extendSelection(pageIndex: Int, index: Int) {
+        if (anchorIndex < 0) return
+        val text = pageText(pageIndex) ?: return
+        selection = Selection.build(text, anchorIndex, index)
+    }
+
+    fun clearSelection() {
+        selection = null
+        anchorIndex = -1
+    }
+
+    fun applyMarkup(type: com.pageforge.pdf.core.AnnoType, color: Int): Boolean {
+        val sel = selection ?: return false
+        val d = doc ?: return false
+        if (sel.isEmpty) return false
+        val ok = runCatching {
+            AnnotateEngine.addTextMarkup(d, sel.pageIndex, type, sel.quads, color)
+        }.getOrDefault(false)
+        if (ok) {
+            dirty = true
+            refreshAnnotations()
+            clearSelection()
+        }
+        return ok
+    }
+
+    fun addInk(strokes: List<com.pageforge.pdf.core.SignatureStroke>): Boolean {
+        val d = doc ?: return false
+        val page = state.currentPage
+        val ok = runCatching {
+            AnnotateEngine.addInk(d, page, strokes, pages.getOrNull(page)?.rotation ?: 0)
+        }.getOrDefault(false)
+        if (ok) {
+            dirty = true
+            refreshAnnotations()
+        }
+        return ok
+    }
+
+    fun addNote(xPt: Float, yPt: Float, text: String, color: Int): Boolean {
+        val d = doc ?: return false
+        val ok = runCatching {
+            AnnotateEngine.addNote(d, state.currentPage, xPt, yPt, text, color)
+        }.getOrDefault(false)
+        if (ok) {
+            dirty = true
+            refreshAnnotations()
+        }
+        return ok
+    }
+
+    fun eraseAt(xp: Float, yp: Float, tolerancePt: Float): AnnoInfo? {
+        val page = state.currentPage
+        val hit = annotations.firstOrNull { a ->
+            a.pageIndex == page && AnnotateEngine.inkHits(
+                android.graphics.RectF(xp, yp, xp, yp), a.rect, tolerancePt
+            )
+        } ?: return null
+        val d = doc ?: return null
+        val removed = runCatching { AnnotateEngine.remove(d, listOf(hit)) }.getOrDefault(0) > 0
+        if (removed) {
+            dirty = true
+            refreshAnnotations()
+            return hit
+        }
+        return null
+    }
+
+    fun deleteAnnotation(info: AnnoInfo): Boolean {
+        val d = doc ?: return false
+        val ok = runCatching { AnnotateEngine.remove(d, listOf(info)) }.getOrDefault(0) > 0
+        if (ok) {
+            dirty = true
+            refreshAnnotations()
+        }
+        return ok
+    }
+
+    fun refreshAnnotations() {
+        val d = doc ?: return
+        annotations.clear()
+        annotations.addAll(runCatching { AnnotateEngine.list(d) }.getOrDefault(emptyList()))
+    }
+
+    fun refreshPages(newCurrent: Int = state.currentPage) {
+        val d = doc ?: return
+        pages.clear()
+        pages.addAll(PdfEngine.pageInfos(d))
+        annotations.clear()
+        annotations.addAll(runCatching { AnnotateEngine.list(d) }.getOrDefault(emptyList()))
+        outline.clear()
+        outline.addAll(runCatching { PdfEngine.outline(d) }.getOrDefault(emptyList()))
+        pageTexts.clear()
+        bitmapCache.clear()
+        state = state.copy(
+            pageCount = pages.size,
+            currentPage = newCurrent.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        )
+    }
+
+    fun rotate(pageIndex: Int, delta: Int) {
+        val d = doc ?: return
+        runCatching { PdfEngine.rotatePage(d, pageIndex, delta) }
+        dirty = true
+        bitmapCache.clear()
+        refreshPages()
+        invalidateText()
+    }
+
+    fun runSearch(query: String) {
+        searchQuery = query
+        val d = doc ?: return
+        if (query.isBlank()) {
+            searchHits = emptyList()
+            return
+        }
+        searchRunning = true
+        viewModelScope.launch {
+            val hits = withContext(Dispatchers.IO) {
+                runCatching { PdfEngine.searchAll(d, query) }.getOrDefault(emptyList())
+            }
+            searchHits = hits
+            searchRunning = false
+        }
+    }
+
+    fun goToHit(hit: SearchHit) {
+        setPage(hit.pageIndex)
+    }
+
+    fun saveTo(uri: Uri, onDone: (Boolean) -> Unit) {
+        val d = doc ?: return onDone(false)
+        busy = true
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ctx = getApplication<Application>()
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        d.save(out)
+                        out.flush()
+                    } ?: error("no stream")
+                    true
+                }.getOrDefault(false)
+            }
+            busy = false
+            if (ok) dirty = false
+            onDone(ok)
+        }
+    }
+
+    fun saveToCache(): File? {
+        val d = doc ?: return null
+        return runCatching {
+            val f = File(getApplication<Application>().cacheDir, "export.pdf")
+            d.save(f)
+            f
+        }.getOrNull()
+    }
+
+    fun closeQuietly() {
+        bitmapCache.values.forEach { if (!it.isRecycled) it.recycle() }
+        bitmapCache.clear()
+        runCatching { doc?.close() }
+        doc = null
+        renderer = null
+        pageTexts.clear()
+    }
+
+    override fun onCleared() {
+        closeQuietly()
+        super.onCleared()
+    }
+
+    fun displayWidthOf(info: PageInfo): Float = Geometry.displaySize(info.widthPt, info.heightPt, info.rotation).first
+
+    fun pageLabel(index: Int): String = pages.getOrNull(index)?.label ?: (index + 1).toString()
+}
