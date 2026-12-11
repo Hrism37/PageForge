@@ -117,6 +117,100 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         (page.toLong() shl 40) or (widthPx.toLong() shl 16) or
             (cropHash.toLong() shl 1) or (if (night) 1L else 0L)
 
+    private val undoStack = ArrayDeque<ByteArray>()
+    private val redoStack = ArrayDeque<ByteArray>()
+    private val snapshotBudget = 24L shl 20
+
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
+    private fun snapshotLocked(): ByteArray? {
+        val d = doc ?: return null
+        return runCatching {
+            val out = java.io.ByteArrayOutputStream()
+            d.save(out)
+            val bytes = out.toByteArray()
+            if (bytes.size > snapshotBudget) null else bytes
+        }.getOrNull()
+    }
+
+    /**
+     * Captured before every mutation so undo can step back to the previous
+     * document state. Documents larger than the budget simply do not get an
+     * undo entry instead of blowing up memory.
+     */
+    private fun rememberUndoLocked(): Boolean {
+        val bytes = snapshotLocked() ?: return false
+        undoStack.addLast(bytes)
+        while (undoStack.size > 6) undoStack.removeFirst()
+        redoStack.clear()
+        canUndo = undoStack.isNotEmpty()
+        canRedo = false
+        return true
+    }
+
+    private fun restoreLocked(bytes: ByteArray): Boolean {
+        val cache = File(getApplication<Application>().cacheDir, "undo.pdf")
+        val written = runCatching {
+            cache.outputStream().use { it.write(bytes) }
+            true
+        }.getOrDefault(false)
+        if (!written) return false
+        val fresh = runCatching { PdfEngine.load(cache, null) }.getOrNull() ?: return false
+        clearCache()
+        runCatching { doc?.close() }
+        doc = fresh
+        renderer = PdfEngine.renderer(fresh)
+        val infos = runCatching { PdfEngine.pageInfos(fresh) }.getOrDefault(emptyList())
+        pages.clear()
+        pages.addAll(infos)
+        pageTexts.clear()
+        selection = null
+        annotations.clear()
+        annotations.addAll(runCatching { AnnotateEngine.list(fresh) }.getOrDefault(emptyList()))
+        state = state.copy(
+            pageCount = infos.size,
+            currentPage = state.currentPage.coerceIn(0, (infos.size - 1).coerceAtLeast(0))
+        )
+        return true
+    }
+
+    fun undo(): Boolean = synchronized(docLock) {
+        val bytes = undoStack.removeLastOrNull() ?: return false
+        val current = snapshotLocked()
+        if (!restoreLocked(bytes)) {
+            undoStack.addLast(bytes)
+            return false
+        }
+        if (current != null) {
+            redoStack.addLast(current)
+            while (redoStack.size > 6) redoStack.removeFirst()
+        }
+        dirty = true
+        canUndo = undoStack.isNotEmpty()
+        canRedo = redoStack.isNotEmpty()
+        true
+    }
+
+    fun redo(): Boolean = synchronized(docLock) {
+        val bytes = redoStack.removeLastOrNull() ?: return false
+        val current = snapshotLocked()
+        if (!restoreLocked(bytes)) {
+            redoStack.addLast(bytes)
+            return false
+        }
+        if (current != null) {
+            undoStack.addLast(current)
+            while (undoStack.size > 6) undoStack.removeFirst()
+        }
+        dirty = true
+        canUndo = undoStack.isNotEmpty()
+        canRedo = redoStack.isNotEmpty()
+        true
+    }
+
     /** Runs [block] against the live document under the lock; null if it throws. */
     suspend fun <T> withDoc(block: (com.tom_roush.pdfbox.pdmodel.PDDocument) -> T): T? =
         withContext(Dispatchers.IO) {
@@ -150,7 +244,11 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         newCurrent: Int = state.currentPage,
         block: (com.tom_roush.pdfbox.pdmodel.PDDocument) -> Unit
     ): Boolean {
-        val ok = withDoc { d -> block(d); true } == true
+        val ok = withDoc { d ->
+            rememberUndoLocked()
+            block(d)
+            true
+        } == true
         if (ok) {
             dirty = true
             clearCache()
@@ -343,6 +441,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         if (sel.isEmpty) return false
         val ok = synchronized(docLock) {
             runCatching {
+                rememberUndoLocked()
                 AnnotateEngine.addTextMarkup(d, sel.pageIndex, type, sel.quads, color)
             }.getOrDefault(false)
         }
@@ -359,6 +458,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val page = state.currentPage
         val ok = synchronized(docLock) {
             runCatching {
+                rememberUndoLocked()
                 AnnotateEngine.addInk(d, page, strokes, pages.getOrNull(page)?.rotation ?: 0)
             }.getOrDefault(false)
         }
@@ -373,6 +473,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val d = doc ?: return false
         val ok = synchronized(docLock) {
             runCatching {
+                rememberUndoLocked()
                 AnnotateEngine.addNote(d, state.currentPage, xPt, yPt, text, color)
             }.getOrDefault(false)
         }
@@ -392,7 +493,10 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         } ?: return null
         val d = doc ?: return null
         val removed = synchronized(docLock) {
-            runCatching { AnnotateEngine.remove(d, listOf(hit)) }.getOrDefault(0) > 0
+            runCatching {
+                rememberUndoLocked()
+                AnnotateEngine.remove(d, listOf(hit)) > 0
+            }.getOrDefault(false)
         }
         if (removed) {
             dirty = true
@@ -405,7 +509,10 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteAnnotation(info: AnnoInfo): Boolean {
         val d = doc ?: return false
         val ok = synchronized(docLock) {
-            runCatching { AnnotateEngine.remove(d, listOf(info)) }.getOrDefault(0) > 0
+            runCatching {
+                rememberUndoLocked()
+                AnnotateEngine.remove(d, listOf(info)) > 0
+            }.getOrDefault(false)
         }
         if (ok) {
             dirty = true
