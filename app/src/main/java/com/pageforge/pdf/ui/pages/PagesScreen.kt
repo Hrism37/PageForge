@@ -25,8 +25,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.RotateLeft
-import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -140,11 +140,11 @@ fun PagesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    ActionButton(Icons.Filled.RotateLeft, R.string.pages_rotate_left, selected.isNotEmpty()) {
+                    ActionButton(Icons.AutoMirrored.Filled.RotateLeft, R.string.pages_rotate_left, selected.isNotEmpty()) {
                         selected.sortedDescending().forEach { vm.rotate(it, -90) }
                         selected.clear()
                     }
-                    ActionButton(Icons.Filled.RotateRight, R.string.pages_rotate_right, selected.isNotEmpty()) {
+                    ActionButton(Icons.AutoMirrored.Filled.RotateRight, R.string.pages_rotate_right, selected.isNotEmpty()) {
                         selected.sortedDescending().forEach { vm.rotate(it, 90) }
                         selected.clear()
                     }
