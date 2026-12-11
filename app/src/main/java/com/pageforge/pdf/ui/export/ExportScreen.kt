@@ -93,12 +93,12 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
         }
     }
 
-    fun runBlock(label: Int, block: () -> File?) {
-        val d = vm.doc ?: return
+    fun runBlock(label: Int, block: suspend () -> File?) {
+        if (vm.doc == null) return
         busy = true
         message = null
         scope.launch {
-            val file = withContext(Dispatchers.IO) { runCatching { block() }.getOrNull() }
+            val file = runCatching { block() }.getOrNull()
             busy = false
             if (file == null) {
                 message = appContext.getString(R.string.error_save)
@@ -180,19 +180,18 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 Button(
                     onClick = {
                         runBlock(R.string.export_share) {
-                            val d = vm.doc ?: return@runBlock null
-                            val outDir = File(appContext.cacheDir, "images")
-                            outDir.mkdirs()
-                            outDir.listFiles()?.forEach { it.delete() }
-                            val files = ExportEngine.exportImages(
-                                d, outDir,
-                                ImageExportOptions(
-                                    dpi = dpi.toInt(),
-                                    format = format,
-                                    quality = quality.toInt(),
-                                    pages = (0 until vm.state.pageCount).toList()
-                                )
+                            val opts = ImageExportOptions(
+                                dpi = dpi.toInt(),
+                                format = format,
+                                quality = quality.toInt(),
+                                pages = (0 until vm.state.pageCount).toList()
                             )
+                            val files = vm.withDoc { d ->
+                                val outDir = File(appContext.cacheDir, "images")
+                                outDir.mkdirs()
+                                outDir.listFiles()?.forEach { it.delete() }
+                                ExportEngine.exportImages(d, outDir, opts)
+                            } ?: return@runBlock null
                             val zip = File(appContext.cacheDir, "images.zip")
                             ZipOutputStream(zip.outputStream().buffered()).use { zos ->
                                 files.forEach { f ->
@@ -213,9 +212,9 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 Button(
                     onClick = {
                         runBlock(R.string.export_share) {
-                            val d = vm.doc ?: return@runBlock null
                             val f = File(appContext.cacheDir, "text.txt")
-                            ExportEngine.extractText(d, f)
+                            vm.withDoc { d -> ExportEngine.extractText(d, f) }
+                                ?: return@runBlock null
                             f
                         }
                     },
@@ -242,12 +241,13 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 Button(
                     onClick = {
                         runBlock(R.string.export_share) {
-                            val d = vm.doc ?: return@runBlock null
                             val f = File(appContext.cacheDir, "compressed.pdf")
-                            ExportEngine.compress(
-                                d, f.outputStream(),
-                                CompressOptions(compressDpi.toInt(), compressQuality, true)
-                            )
+                            val opts = CompressOptions(compressDpi.toInt(), compressQuality, true)
+                            vm.withDoc { d ->
+                                f.outputStream().buffered().use { out ->
+                                    ExportEngine.compress(d, out, opts)
+                                }
+                            } ?: return@runBlock null
                             f
                         }
                     },
@@ -288,10 +288,14 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
             onConfirm = { opts ->
                 showWatermark = false
                 runBlock(R.string.export_share) {
-                    val d = vm.doc ?: return@runBlock null
-                    ExportEngine.addWatermark(d, opts)
+                    val copy = vm.copyForExport() ?: return@runBlock null
                     val f = File(appContext.cacheDir, "watermark.pdf")
-                    d.save(f)
+                    try {
+                        ExportEngine.addWatermark(copy, opts)
+                        copy.save(f)
+                    } finally {
+                        runCatching { copy.close() }
+                    }
                     f
                 }
             }
@@ -304,10 +308,14 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
             onConfirm = { opts ->
                 showNumbers = false
                 runBlock(R.string.export_share) {
-                    val d = vm.doc ?: return@runBlock null
-                    ExportEngine.addPageNumbers(d, opts)
+                    val copy = vm.copyForExport() ?: return@runBlock null
                     val f = File(appContext.cacheDir, "numbered.pdf")
-                    d.save(f)
+                    try {
+                        ExportEngine.addPageNumbers(copy, opts)
+                        copy.save(f)
+                    } finally {
+                        runCatching { copy.close() }
+                    }
                     f
                 }
             }
