@@ -27,6 +27,7 @@
     <string name="reader_spread">双页</string>
     <string name="reader_continuous">连续</string>
     <string name="reader_rotate">旋转屏幕</string>
+    <string name="reader_unlock_rotation">解除旋转锁定</string>
     <string name="reader_tap_page">点一下隐藏工具栏</string>
     <string name="reader_annotations">批注</string>
 
