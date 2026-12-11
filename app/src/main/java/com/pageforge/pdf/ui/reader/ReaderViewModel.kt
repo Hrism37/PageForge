@@ -40,7 +40,7 @@ data class ReaderUiState(
 
 class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val prefs = Prefs(app)
+    val prefs = Prefs(app)
 
     var doc: PDDocument? = null
         private set
