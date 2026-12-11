@@ -58,6 +58,7 @@ import com.pageforge.pdf.core.ExportEngine
 import com.pageforge.pdf.core.ImageExportOptions
 import com.pageforge.pdf.core.ImageFormat
 import com.pageforge.pdf.core.PageNumberOptions
+import com.pageforge.pdf.core.PrintEngine
 import com.pageforge.pdf.core.WatermarkOptions
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.pageforge.pdf.ui.reader.ReaderViewModel
@@ -175,6 +176,22 @@ fun ExportScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                         modifier = Modifier.weight(1f)
                     ) { Text(stringResource(R.string.export_share)) }
                 }
+                OutlinedButton(
+                    onClick = {
+                        val f = vm.saveToCache()
+                        if (f != null) {
+                            PrintEngine.printDocument(
+                                appContext,
+                                f,
+                                vm.state.title.ifBlank { "document" }
+                            )
+                        } else {
+                            message = appContext.getString(R.string.error_save)
+                        }
+                    },
+                    enabled = !busy && vm.doc != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.export_print)) }
 
                 HorizontalDivider()
                 SectionLabel(stringResource(R.string.export_images))
