@@ -27,7 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Async thumbnail. Rendering happens off the main thread.
+ * Page preview for the thumbnail strips. Rendering goes through the view model
+ * so that every preview shares the single document lock.
  */
 @Composable
 fun ThumbCard(
@@ -40,21 +41,11 @@ fun ThumbCard(
     val info = vm.pages.getOrNull(index) ?: return
     val (dw, dh) = Geometry.displaySize(info.widthPt, info.heightPt, info.rotation)
     val aspect = if (dh > 0f) dw / dh else 0.7f
-    var bmp by remember(index) { mutableStateOf<Bitmap?>(null) }
+    var bmp by remember(index, vm.doc) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(index, vm.nightMode) {
-        bmp = withContext(Dispatchers.IO) {
-            val d = vm.doc ?: return@withContext null
-            val renderer = com.tom_roush.pdfbox.rendering.PDFRenderer(d)
-            runCatching {
-                renderer.isSubsamplingAllowed = true
-                val scale = 300f / dw.coerceAtLeast(1f)
-                renderer.renderImage(
-                    index,
-                    scale,
-                    com.tom_roush.pdfbox.rendering.ImageType.RGB
-                )
-            }.getOrNull()
+    LaunchedEffect(index, vm.doc) {
+        if (bmp == null) {
+            bmp = withContext(Dispatchers.IO) { vm.renderThumb(index) }
         }
     }
 
