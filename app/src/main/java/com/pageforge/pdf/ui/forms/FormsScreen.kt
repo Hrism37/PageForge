@@ -74,15 +74,10 @@ fun FormsScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
     }
 
     androidx.compose.runtime.LaunchedEffect(vm.doc) {
-        val doc = vm.doc
         fields.clear()
         loading = true
-        if (doc != null) {
-            val list = withContext(Dispatchers.IO) {
-                runCatching { FormEngine.fields(doc) }.getOrDefault(emptyList())
-            }
-            fields.addAll(list)
-        }
+        val list = vm.withDoc { doc -> FormEngine.fields(doc) }.orEmpty()
+        fields.addAll(list)
         loading = false
     }
 
@@ -108,12 +103,11 @@ fun FormsScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val doc = vm.doc ?: return@OutlinedButton
+                            if (vm.doc == null) return@OutlinedButton
                             busy = true
                             scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    runCatching { FormEngine.flatten(doc) }
-                                }
+                                vm.withDoc { doc -> FormEngine.flatten(doc) }
+                                vm.markDirty()
                                 busy = false
                                 fields.clear()
                                 saveAs.launch(vm.state.title.ifBlank { "form.pdf" })
@@ -145,27 +139,21 @@ fun FormsScreen(vm: ReaderViewModel, wide: Boolean, onDone: () -> Unit) {
                 FormFieldRow(
                     field = field,
                     onText = { value ->
-                        val doc = vm.doc ?: return@FormFieldRow
                         scope.launch {
-                            withContext(Dispatchers.IO) {
-                                runCatching { FormEngine.setText(doc, field.name, value) }
-                            }
+                            vm.withDoc { doc -> FormEngine.setText(doc, field.name, value) }
+                            vm.markDirty()
                         }
                     },
                     onChecked = { checked ->
-                        val doc = vm.doc ?: return@FormFieldRow
                         scope.launch {
-                            withContext(Dispatchers.IO) {
-                                runCatching { FormEngine.setChecked(doc, field.name, checked) }
-                            }
+                            vm.withDoc { doc -> FormEngine.setChecked(doc, field.name, checked) }
+                            vm.markDirty()
                         }
                     },
                     onChoice = { value ->
-                        val doc = vm.doc ?: return@FormFieldRow
                         scope.launch {
-                            withContext(Dispatchers.IO) {
-                                runCatching { FormEngine.setChoice(doc, field.name, value) }
-                            }
+                            vm.withDoc { doc -> FormEngine.setChoice(doc, field.name, value) }
+                            vm.markDirty()
                         }
                     },
                     onGoTo = {
