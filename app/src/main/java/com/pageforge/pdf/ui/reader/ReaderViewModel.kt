@@ -237,6 +237,32 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Applies [block] to a detached copy and writes it to [uri], so protection
+     * changes never leave the open session in a state the renderer refuses.
+     */
+    suspend fun saveCopyTo(
+        uri: Uri,
+        block: (com.tom_roush.pdfbox.pdmodel.PDDocument) -> Unit
+    ): Boolean {
+        val copy = copyForExport() ?: return false
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                try {
+                    block(copy)
+                    val ctx = getApplication<Application>()
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        copy.save(out)
+                        out.flush()
+                    } ?: error("no stream")
+                    true
+                } finally {
+                    runCatching { copy.close() }
+                }
+            }.getOrDefault(false)
+        }
+    }
+
     fun markDirty() {
         dirty = true
     }
