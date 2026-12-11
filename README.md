@@ -7,10 +7,16 @@
 ## 功能
 
 **阅读**
-- 单页 / 双页 / 连续滚动三种排版，手势缩放与平移
+- 单页 / 双页 / 连续滚动三种排版，手势缩放、双击放大、平移
 - 缩略图侧栏、文档大纲、全文搜索并定位到命中位置
-- 夜间模式、自动裁边、屏幕旋转锁定，点按隐藏工具栏
+- 夜间模式、自动裁边、屏幕旋转锁定、屏幕常亮
+- 记住每份文档的阅读位置与上次使用的排版
 - 从文件管理器、其他应用的「打开方式」与分享菜单直接接收 PDF
+
+**平板**
+- 宽度足够时缩略图 / 大纲 / 批注面板常驻左栏，阅读区与面板并排
+- 页面网格自动增加列数，双页排版默认左右对开
+- 未保存就退出会提示保存或放弃
 
 **页面整理**
 - 旋转、删除、复制、插入空白页、移动页面顺序
@@ -62,7 +68,9 @@ Apache License 2.0，见 [LICENSE](LICENSE)。
 
 PageForge is a local PDF reader and editor for Android: open a document, reorder pages, annotate, export, fill forms and sign — all on device.
 
-Features: single/two-page/continuous reading with search, outline and thumbnails; page rotate/delete/duplicate/insert/move, page import and extraction; highlight, underline, strikeout, ink and note annotations with undo; image and text export, compression, watermark, page numbers, share and print; form field filling and flattening; signature drawing and placement; document open-password and permission settings.
+Features: single/two-page/continuous reading with pinch zoom, double-tap zoom, search, outline and thumbnails; night mode, auto crop, rotation lock and per-document reading position; page rotate/delete/duplicate/insert/move, page import and extraction; highlight, underline, strikeout, ink and note annotations with undo and redo; image and text export, compression, watermark, page numbers, share and print; form field filling and flattening; signature drawing and placement; document open-password and permission settings.
+
+On tablets the thumbnail, outline and annotation panels stay pinned beside the reading area, the page grid widens, and two-page layout opens side by side.
 
 Builds run only in GitHub Actions — never locally. Pushing to a branch, opening a pull request or tagging `v*` triggers the workflow, which builds debug and release APKs, uploads them as artifacts, and publishes a GitHub Release on tags.
 
