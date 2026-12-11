@@ -51,7 +51,6 @@ private sealed interface Route {
 class MainActivity : ComponentActivity() {
 
     private var pendingUri by mutableStateOf<Uri?>(null)
-    private var pendingPassword by mutableStateOf(false)
 
     private val pickPdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -78,8 +77,7 @@ class MainActivity : ComponentActivity() {
                     PageForgeApp_(
                         wide = wide,
                         initialUri = pendingUri,
-                        requestPicker = { runCatching { pickPdf.launch(arrayOf("application/pdf")) } },
-                        onPickerFallback = { pendingPassword = it }
+                        requestPicker = { runCatching { pickPdf.launch(arrayOf("application/pdf")) } }
                     )
                 }
             }
@@ -109,8 +107,7 @@ class MainActivity : ComponentActivity() {
 private fun PageForgeApp_(
     wide: Boolean,
     initialUri: Uri?,
-    requestPicker: () -> Unit,
-    onPickerFallback: (Boolean) -> Unit
+    requestPicker: () -> Unit
 ) {
     val reader: ReaderViewModel = viewModel()
     var route by remember { mutableStateOf<Route>(Route.Library) }
@@ -138,7 +135,6 @@ private fun PageForgeApp_(
         lastUri = uri
         reader.open(uri)
         route = Route.Reader
-        onPickerFallback(false)
     }
 
     androidx.compose.runtime.LaunchedEffect(initialUri) {
