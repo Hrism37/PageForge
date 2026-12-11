@@ -161,6 +161,14 @@ fun ReaderScreen(
                             HorizontalDivider()
                             MenuItem(stringResource(R.string.export_save)) { showMore = false; onSave() }
                             MenuItem(stringResource(R.string.reader_crop)) { showMore = false; panel = Panel.CROP }
+                            MenuItem(stringResource(R.string.pages_rotate_right)) {
+                                showMore = false
+                                vm.rotate(vm.state.currentPage, 90)
+                            }
+                            MenuItem(stringResource(R.string.pages_rotate_left)) {
+                                showMore = false
+                                vm.rotate(vm.state.currentPage, -90)
+                            }
                         }
                     }
                 },
@@ -268,7 +276,6 @@ private fun SpreadPages(vm: ReaderViewModel, zoom: Float) {
                 onDragStart = { offset -> handleDragStart(vm, left, offset) },
                 onDragSelect = { offset -> handleDragSelect(vm, left, offset) },
                 onDragEnd = { },
-                onRotateRequest = { delta -> vm.rotate(left, delta) },
                 modifier = Modifier.weight(1f)
             )
             val right = left + 1
@@ -281,7 +288,6 @@ private fun SpreadPages(vm: ReaderViewModel, zoom: Float) {
                     onDragStart = { offset -> handleDragStart(vm, right, offset) },
                     onDragSelect = { offset -> handleDragSelect(vm, right, offset) },
                     onDragEnd = { },
-                    onRotateRequest = { delta -> vm.rotate(right, delta) },
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -316,8 +322,7 @@ private fun SinglePage(vm: ReaderViewModel, zoom: Float) {
                 onTap = { offset -> handleTap(vm, page, offset) },
                 onDragStart = { offset -> handleDragStart(vm, page, offset) },
                 onDragSelect = { offset -> handleDragSelect(vm, page, offset) },
-                onDragEnd = { },
-                onRotateRequest = { delta -> vm.rotate(page, delta) }
+                onDragEnd = { }
             )
         }
     }
@@ -346,8 +351,7 @@ private fun ContinuousPages(vm: ReaderViewModel, zoom: Float) {
                     onTap = { offset -> handleTap(vm, page, offset) },
                     onDragStart = { offset -> handleDragStart(vm, page, offset) },
                     onDragSelect = { offset -> handleDragSelect(vm, page, offset) },
-                    onDragEnd = { },
-                    onRotateRequest = { delta -> vm.rotate(page, delta) }
+                    onDragEnd = { }
                 )
             }
         }
