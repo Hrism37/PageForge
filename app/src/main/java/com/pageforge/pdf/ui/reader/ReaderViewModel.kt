@@ -79,17 +79,90 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf(false)
 
+    /**
+     * PDDocument and PDFRenderer are not thread-safe: page rendering, text
+     * extraction and mutation all have to go through this monitor. Cached
+     * bitmaps are guarded by the same lock because entries are evicted from
+     * whichever thread happens to render.
+     */
+    private val docLock = Any()
+
+    private val bitmapBudget: Long =
+        (Runtime.getRuntime().maxMemory() / 5).coerceIn(24L shl 20, 160L shl 20)
+
+    // Bitmaps are never recycled by hand — Compose may still be drawing one
+    // while an eviction happens, and drawing a recycled bitmap throws. The
+    // cache is bounded by bytes because a page at high zoom is tens of MB.
+    private var cacheBytes = 0L
+
     private val bitmapCache = object : LinkedHashMap<Long, Bitmap>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Bitmap>?): Boolean {
-            val tooMany = size > 10
-            if (tooMany) eldest?.value?.recycle()
-            return tooMany
+            val over = size > 1 && cacheBytes > bitmapBudget
+            if (over) cacheBytes -= eldest?.value?.allocationByteCount?.toLong() ?: 0L
+            return over
         }
+    }
+
+    private fun remember(key: Long, bmp: Bitmap) {
+        bitmapCache[key] = bmp
+        cacheBytes += bmp.allocationByteCount.toLong()
+    }
+
+    private fun clearCache() {
+        bitmapCache.clear()
+        cacheBytes = 0L
     }
 
     private fun cacheKey(page: Int, widthPx: Int, night: Boolean, cropHash: Int): Long =
         (page.toLong() shl 40) or (widthPx.toLong() shl 16) or
             (cropHash.toLong() shl 1) or (if (night) 1L else 0L)
+
+    /** Runs [block] against the live document under the lock; null if it throws. */
+    suspend fun <T> withDoc(block: (com.tom_roush.pdfbox.pdmodel.PDDocument) -> T): T? =
+        withContext(Dispatchers.IO) {
+            synchronized(docLock) {
+                val d = doc ?: return@withContext null
+                runCatching { block(d) }.getOrNull()
+            }
+        }
+
+    /**
+     * A detached copy of the document for destructive exports (watermark, page
+     * numbers, flatten). The editing session stays untouched.
+     */
+    suspend fun copyForExport(): com.tom_roush.pdfbox.pdmodel.PDDocument? = withContext(Dispatchers.IO) {
+        synchronized(docLock) {
+            val d = doc ?: return@withContext null
+            runCatching {
+                val tmp = File(getApplication<Application>().cacheDir, "export_copy.pdf")
+                d.save(tmp)
+                PdfEngine.load(tmp, null)
+            }.getOrNull()
+        }
+    }
+
+    fun markDirty() {
+        dirty = true
+    }
+
+    /** Structural edit (move, delete, duplicate, import); refreshes on success. */
+    suspend fun editPages(
+        newCurrent: Int = state.currentPage,
+        block: (com.tom_roush.pdfbox.pdmodel.PDDocument) -> Unit
+    ): Boolean {
+        val ok = withDoc { d -> block(d); true } == true
+        if (ok) {
+            dirty = true
+            clearCache()
+            refreshPages(newCurrent)
+        }
+        return ok
+    }
+
+    /** Runs [block] on the IO dispatcher while holding the document lock. */
+    private suspend fun <T> onDoc(block: () -> T): T = withContext(Dispatchers.IO) {
+        synchronized(docLock) { block() }
+    }
 
     fun open(uri: Uri, password: String? = null) {
         state = state.copy(loading = true, error = null)
@@ -106,7 +179,9 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             result.onSuccess { (d, infos, name) ->
-                closeQuietly()
+                synchronized(docLock) {
+                clearCache()
+                runCatching { doc?.close() }
                 doc = d
                 renderer = PdfEngine.renderer(d)
                 pages.clear()
@@ -126,6 +201,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 dirty = false
                 if (infos.isEmpty()) state = state.copy(error = "empty")
+                }
             }.onFailure { e ->
                 state = state.copy(
                     loading = false,
@@ -140,30 +216,40 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun renderPage(pageIndex: Int, widthPx: Int): Bitmap? {
-        val r = renderer ?: return null
-        if (pageIndex !in pages.indices) return null
-        val info = pages[pageIndex]
         val key = cacheKey(pageIndex, widthPx, nightMode, crop.hashCode())
-        bitmapCache[key]?.let { if (!it.isRecycled) return it }
-        val bmp = runCatching {
-            var b = PdfEngine.renderPage(r, pageIndex, widthPx, info)
-            val (dw, dh) = PdfEngine.displaySize(info)
-            if (dw > 0f && dh > 0f) {
-                val scale = widthPx / dw
-                val cl = (crop.left * scale).toInt().coerceIn(0, b.width - 1)
-                val ct = (crop.top * scale).toInt().coerceIn(0, b.height - 1)
-                val cr = (crop.right * scale).toInt().coerceIn(0, b.width - cl - 1)
-                val cb = (crop.bottom * scale).toInt().coerceIn(0, b.height - ct - 1)
-                val w = b.width - cl - cr
-                val h = b.height - ct - cb
-                if ((cl > 0 || ct > 0 || cr > 0 || cb > 0) && w > 0 && h > 0) {
-                    b = Bitmap.createBitmap(b, cl, ct, w, h)
+        synchronized(docLock) {
+            bitmapCache[key]?.let { return it }
+            val r = renderer ?: return null
+            if (pageIndex !in pages.indices) return null
+            val info = pages[pageIndex]
+            val bmp = runCatching {
+                val safeWidth = widthPx.coerceAtMost(2600)
+                var b = PdfEngine.renderPage(r, pageIndex, safeWidth, info)
+                val (dw, dh) = PdfEngine.displaySize(info)
+                if (dw > 0f && dh > 0f) {
+                    val scale = safeWidth / dw
+                    val cl = (crop.left * scale).toInt().coerceIn(0, b.width - 1)
+                    val ct = (crop.top * scale).toInt().coerceIn(0, b.height - 1)
+                    val cr = (crop.right * scale).toInt().coerceIn(0, b.width - cl - 1)
+                    val cb = (crop.bottom * scale).toInt().coerceIn(0, b.height - ct - 1)
+                    val w = b.width - cl - cr
+                    val h = b.height - ct - cb
+                    if ((cl > 0 || ct > 0 || cr > 0 || cb > 0) && w > 0 && h > 0) {
+                        b = Bitmap.createBitmap(b, cl, ct, w, h)
+                    }
                 }
-            }
-            if (nightMode) invert(b) else b
-        }.getOrNull() ?: return null
-        bitmapCache[key] = bmp
-        return bmp
+                if (nightMode) invert(b) else b
+            }.getOrNull() ?: return null
+            remember(key, bmp)
+            return bmp
+        }
+    }
+
+    /** Small page preview for the thumbnail strips; shares the document lock. */
+    fun renderThumb(index: Int, widthPx: Int = 300): Bitmap? = synchronized(docLock) {
+        val r = renderer ?: return null
+        if (index !in pages.indices) return null
+        runCatching { PdfEngine.renderThumbnail(r, index, widthPx) }.getOrNull()
     }
 
     private fun invert(src: Bitmap): Bitmap {
@@ -183,10 +269,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pageText(pageIndex: Int): PageText? {
         pageTexts[pageIndex]?.let { return it }
-        val d = doc ?: return null
-        val t = runCatching { PdfEngine.extractPageText(d, pageIndex) }.getOrNull() ?: return null
-        pageTexts[pageIndex] = t
-        return t
+        synchronized(docLock) {
+            val d = doc ?: return null
+            val t = runCatching { PdfEngine.extractPageText(d, pageIndex) }.getOrNull() ?: return null
+            pageTexts[pageIndex] = t
+            return t
+        }
     }
 
     fun invalidateText(pageIndex: Int? = null) {
@@ -215,13 +303,13 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleNight(): Boolean {
         nightMode = !nightMode
         prefs.nightInvert = nightMode
-        bitmapCache.clear()
+        clearCache()
         return nightMode
     }
 
     fun applyCrop(c: CropInsets) {
         crop = c
-        bitmapCache.clear()
+        clearCache()
     }
 
     fun beginSelection(pageIndex: Int, index: Int, extendWord: Boolean = false) {
@@ -253,9 +341,11 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val sel = selection ?: return false
         val d = doc ?: return false
         if (sel.isEmpty) return false
-        val ok = runCatching {
-            AnnotateEngine.addTextMarkup(d, sel.pageIndex, type, sel.quads, color)
-        }.getOrDefault(false)
+        val ok = synchronized(docLock) {
+            runCatching {
+                AnnotateEngine.addTextMarkup(d, sel.pageIndex, type, sel.quads, color)
+            }.getOrDefault(false)
+        }
         if (ok) {
             dirty = true
             refreshAnnotations()
@@ -267,9 +357,11 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     fun addInk(strokes: List<com.pageforge.pdf.core.SignatureStroke>): Boolean {
         val d = doc ?: return false
         val page = state.currentPage
-        val ok = runCatching {
-            AnnotateEngine.addInk(d, page, strokes, pages.getOrNull(page)?.rotation ?: 0)
-        }.getOrDefault(false)
+        val ok = synchronized(docLock) {
+            runCatching {
+                AnnotateEngine.addInk(d, page, strokes, pages.getOrNull(page)?.rotation ?: 0)
+            }.getOrDefault(false)
+        }
         if (ok) {
             dirty = true
             refreshAnnotations()
@@ -279,9 +371,11 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addNote(xPt: Float, yPt: Float, text: String, color: Int): Boolean {
         val d = doc ?: return false
-        val ok = runCatching {
-            AnnotateEngine.addNote(d, state.currentPage, xPt, yPt, text, color)
-        }.getOrDefault(false)
+        val ok = synchronized(docLock) {
+            runCatching {
+                AnnotateEngine.addNote(d, state.currentPage, xPt, yPt, text, color)
+            }.getOrDefault(false)
+        }
         if (ok) {
             dirty = true
             refreshAnnotations()
@@ -297,7 +391,9 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
             )
         } ?: return null
         val d = doc ?: return null
-        val removed = runCatching { AnnotateEngine.remove(d, listOf(hit)) }.getOrDefault(0) > 0
+        val removed = synchronized(docLock) {
+            runCatching { AnnotateEngine.remove(d, listOf(hit)) }.getOrDefault(0) > 0
+        }
         if (removed) {
             dirty = true
             refreshAnnotations()
@@ -308,7 +404,9 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteAnnotation(info: AnnoInfo): Boolean {
         val d = doc ?: return false
-        val ok = runCatching { AnnotateEngine.remove(d, listOf(info)) }.getOrDefault(0) > 0
+        val ok = synchronized(docLock) {
+            runCatching { AnnotateEngine.remove(d, listOf(info)) }.getOrDefault(0) > 0
+        }
         if (ok) {
             dirty = true
             refreshAnnotations()
@@ -317,12 +415,15 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshAnnotations() {
-        val d = doc ?: return
-        annotations.clear()
-        annotations.addAll(runCatching { AnnotateEngine.list(d) }.getOrDefault(emptyList()))
+        synchronized(docLock) {
+            val d = doc ?: return
+            annotations.clear()
+            annotations.addAll(runCatching { AnnotateEngine.list(d) }.getOrDefault(emptyList()))
+        }
     }
 
     fun refreshPages(newCurrent: Int = state.currentPage) {
+        synchronized(docLock) {
         val d = doc ?: return
         pages.clear()
         pages.addAll(PdfEngine.pageInfos(d))
@@ -331,18 +432,21 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         outline.clear()
         outline.addAll(runCatching { PdfEngine.outline(d) }.getOrDefault(emptyList()))
         pageTexts.clear()
-        bitmapCache.clear()
+        clearCache()
         state = state.copy(
             pageCount = pages.size,
             currentPage = newCurrent.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         )
+        }
     }
 
     fun rotate(pageIndex: Int, delta: Int) {
-        val d = doc ?: return
-        runCatching { PdfEngine.rotatePage(d, pageIndex, delta) }
+        synchronized(docLock) {
+            val d = doc ?: return
+            runCatching { PdfEngine.rotatePage(d, pageIndex, delta) }
+        }
         dirty = true
-        bitmapCache.clear()
+        clearCache()
         refreshPages()
         invalidateText()
     }
@@ -356,7 +460,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         }
         searchRunning = true
         viewModelScope.launch {
-            val hits = withContext(Dispatchers.IO) {
+            val hits = onDoc {
                 runCatching { PdfEngine.searchAll(d, query) }.getOrDefault(emptyList())
             }
             searchHits = hits
@@ -372,7 +476,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val d = doc ?: return onDone(false)
         busy = true
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = onDoc {
                 runCatching {
                     val ctx = getApplication<Application>()
                     ctx.contentResolver.openOutputStream(uri)?.use { out ->
@@ -389,21 +493,24 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveToCache(): File? {
-        val d = doc ?: return null
-        return runCatching {
-            val f = File(getApplication<Application>().cacheDir, "export.pdf")
-            d.save(f)
-            f
-        }.getOrNull()
+        synchronized(docLock) {
+            val d = doc ?: return null
+            return runCatching {
+                val f = File(getApplication<Application>().cacheDir, "export.pdf")
+                d.save(f)
+                f
+            }.getOrNull()
+        }
     }
 
     fun closeQuietly() {
-        bitmapCache.values.forEach { if (!it.isRecycled) it.recycle() }
-        bitmapCache.clear()
-        runCatching { doc?.close() }
-        doc = null
-        renderer = null
-        pageTexts.clear()
+        synchronized(docLock) {
+            clearCache()
+            runCatching { doc?.close() }
+            doc = null
+            renderer = null
+            pageTexts.clear()
+        }
     }
 
     override fun onCleared() {
